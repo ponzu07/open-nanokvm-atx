@@ -89,7 +89,20 @@ nav {
 }
 
 .keys button[data-code="Space"] {
-  flex: 6;
+  flex: 4;
+}
+
+/* スマホの幅でも、キーからはみ出さない大きさ */
+#keyboard .long {
+  font-size: min(1em, 2.4vw);
+}
+
+/* スマホを横にしたとき、映像の場所を残す */
+@media (height < 500px) {
+  #keyboard button {
+    padding: 2px 0;
+    white-space: nowrap;
+  }
 }
 
 .keys button.on {

@@ -266,6 +266,7 @@ function buttons(parent, lines, ...first) {
     element.append(...first, ...line.split(' ').map((code) => {
       const button = document.createElement('button');
       button.textContent = label(code, layout);
+      button.classList.toggle('long', /../.test(button.textContent));
       button.dataset.code = code;
       return button;
     }));
