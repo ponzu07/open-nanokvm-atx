@@ -1,0 +1,131 @@
+:root {
+  color-scheme: dark;
+  font: 14px system-ui, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: #111;
+}
+
+button,
+input {
+  font: inherit;
+  padding: 6px 10px;
+}
+
+#login {
+  display: grid;
+  gap: 8px;
+  width: 240px;
+  margin: 30vh auto;
+}
+
+#main {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+#status {
+  margin-right: auto;
+}
+
+.led {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: #444;
+}
+
+#power.on {
+  background: #3c3;
+}
+
+#disk.on {
+  background: #f93;
+}
+
+#screen {
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
+  touch-action: pinch-zoom;
+}
+
+#screen.stale {
+  opacity: 0.3;
+}
+
+.keys {
+  background: #222;
+  user-select: none;
+}
+
+.keys div {
+  display: flex;
+  gap: 3px;
+  padding: 2px 4px;
+}
+
+.keys button {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  white-space: pre;
+}
+
+.keys button[data-code="Space"] {
+  flex: 6;
+}
+
+.keys button.on {
+  background: #36c;
+}
+
+#input {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px; /* 小さいとiOSが画面を拡大する */
+}
+
+#bar {
+  position: fixed;
+  transform-origin: top left;
+}
+
+#bar div {
+  overflow-x: auto;
+}
+
+#bar button {
+  flex: none;
+  min-width: 44px;
+}
+
+dialog button {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+
+#records {
+  width: 90vw;
+}

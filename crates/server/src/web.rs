@@ -1,0 +1,371 @@
+//! HTTPとWebSocketの入り口。
+
+use std::{
+    fs::File,
+    io::{self, ErrorKind, Read},
+    process,
+    sync::Arc,
+    time::Duration,
+};
+
+use axum::{
+    Router,
+    body::Bytes,
+    extract::{
+        DefaultBodyLimit, FromRequestParts, Request, State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header, request::Parts},
+    middleware::{Next, from_fn, map_response},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use common::{EXIT_REBOOT, packet};
+use futures_util::{SinkExt, StreamExt};
+use rustix::fs::{Mode, OFlags, open};
+use tokio::{
+    sync::broadcast::error::RecvError,
+    task::spawn_blocking,
+    time::{interval, timeout},
+};
+
+use crate::{
+    atx::{Atx, Button},
+    auth::{self, Auth, Login, Token},
+    hid::{Hid, Operator},
+    video::Video,
+};
+
+/// 映像プログラムの種類に続く番号。中身は電源とディスクのランプ。
+const LEDS: u8 = 3;
+
+/// __Host-が付いたCookieは、HTTPSで、このホスト自身だけが設定できる。
+const COOKIE: &str = "__Host-session";
+
+const FILES: [(&str, &str, &str); 4] = [
+    (
+        "/",
+        "text/html; charset=utf-8",
+        include_str!("../web/index.html"),
+    ),
+    ("/style.css", "text/css", include_str!("../web/style.css")),
+    ("/app.js", "text/javascript", include_str!("../web/app.js")),
+    (
+        "/keys.js",
+        "text/javascript",
+        include_str!("../web/keys.js"),
+    ),
+];
+
+const HEADERS: [(HeaderName, &str); 4] = [
+    (
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+         img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    ),
+    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    (header::REFERRER_POLICY, "no-referrer"),
+    (header::CACHE_CONTROL, "no-store"),
+];
+
+pub struct App {
+    pub auth: Auth,
+    pub hid: Hid,
+    pub atx: Option<Arc<Atx>>,
+    pub video: Video,
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    let mut router = Router::new()
+        .route("/login", get(check).post(log_in))
+        .route("/logout", post(log_out))
+        .route("/log", get(log))
+        .route("/ws", get(connect));
+    for (path, kind, body) in FILES {
+        router = router.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, kind)], body) }),
+        );
+    }
+    router
+        .layer(DefaultBodyLimit::max(1024))
+        .layer(from_fn(limit_time))
+        .layer(map_response(|mut response: Response| async {
+            for (name, value) in HEADERS {
+                response
+                    .headers_mut()
+                    .insert(name, HeaderValue::from_static(value));
+            }
+            response
+        }))
+        .with_state(app)
+}
+
+/// 本文をゆっくり送り続けて、接続を占有させない。
+async fn limit_time(request: Request, next: Next) -> Response {
+    timeout(Duration::from_secs(30), next.run(request))
+        .await
+        .unwrap_or_else(|_| StatusCode::REQUEST_TIMEOUT.into_response())
+}
+
+/// ログイン済みであること。
+struct Session(Token);
+
+impl FromRequestParts<Arc<App>> for Session {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, StatusCode> {
+        cookie(&parts.headers)
+            .filter(|token| app.auth.valid(token))
+            .map(Self)
+            .ok_or(StatusCode::UNAUTHORIZED)
+    }
+}
+
+fn cookie(headers: &HeaderMap) -> Option<Token> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split("; "))
+        .find_map(|pair| auth::decode(pair.strip_prefix(COOKIE)?.strip_prefix('=')?))
+}
+
+/// ほかのサイトのページから送られたものではないこと。
+struct SameOrigin;
+
+impl<S: Sync> FromRequestParts<S> for SameOrigin {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, StatusCode> {
+        let text = |name| parts.headers.get(name)?.to_str().ok();
+        let origin = text(header::ORIGIN).and_then(|origin| origin.strip_prefix("https://"));
+        if origin.is_some() && origin == text(header::HOST) {
+            Ok(Self)
+        } else {
+            Err(StatusCode::FORBIDDEN)
+        }
+    }
+}
+
+async fn check(_: Session) -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+async fn log_in(_: SameOrigin, State(app): State<Arc<App>>, password: String) -> Response {
+    let token = match app.auth.log_in(password).await {
+        Ok(Login::Accepted(token)) => token,
+        Ok(Login::Refused) => {
+            println!("server: パスワードが違う");
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    println!("server: ログインした");
+    let cookie = format!(
+        "{COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Strict",
+        auth::encode(&token)
+    );
+    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+}
+
+async fn log_out(
+    _: SameOrigin,
+    Session(token): Session,
+    State(app): State<Arc<App>>,
+) -> StatusCode {
+    app.auth.log_out(&token);
+    StatusCode::NO_CONTENT
+}
+
+/// カーネルと各プログラムのログ。
+async fn log(_: Session) -> Result<String, StatusCode> {
+    spawn_blocking(read_log)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+fn read_log() -> io::Result<String> {
+    let mut device = File::from(open(
+        "/dev/kmsg",
+        OFlags::RDONLY | OFlags::NONBLOCK,
+        Mode::empty(),
+    )?);
+    let mut log = String::new();
+    let mut buffer = [0; 8192];
+    loop {
+        // 1回の読み取りで「優先度,番号,マイクロ秒,...;本文」が1件返る
+        let length = match device.read(&mut buffer) {
+            Ok(length) => length,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(log),
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => continue, // 上書きされた分
+            Err(error) => return Err(error),
+        };
+        let record = String::from_utf8_lossy(&buffer[..length]);
+        let Some((prefix, text)) = record.split_once(';') else {
+            continue;
+        };
+        let time: f64 = prefix
+            .split(',')
+            .nth(2)
+            .and_then(|time| time.parse().ok())
+            .unwrap_or(0.0);
+        let text = text.lines().next().unwrap_or_default();
+        log += &format!("[{:12.6}] {text}\n", time / 1e6);
+    }
+}
+
+async fn connect(
+    _: SameOrigin,
+    Session(token): Session,
+    State(app): State<Arc<App>>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    upgrade
+        .max_message_size(1024)
+        .on_upgrade(move |socket| async move { serve(socket, &app, &token).await })
+}
+
+async fn serve(socket: WebSocket, app: &Arc<App>, token: &Token) {
+    let (mut sender, mut receiver) = socket.split();
+    let mut packets = app.video.subscribe();
+
+    let send = async {
+        let mut tick = interval(Duration::from_secs(1));
+        let mut decodable = false;
+        loop {
+            let message = tokio::select! {
+                packet = packets.recv() => match packet {
+                    Ok(packet) => {
+                        decodable |= packet[0] == packet::KEY;
+                        if packet[0] == packet::DELTA && !decodable {
+                            continue;
+                        }
+                        packet
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        packets = packets.resubscribe();
+                        decodable = false;
+                        app.video.fell_behind();
+                        continue;
+                    }
+                    Err(RecvError::Closed) => return,
+                },
+                _ = tick.tick() => {
+                    if !app.auth.valid(token) || sender.send(Message::Ping(Bytes::new())).await.is_err() {
+                        return;
+                    }
+                    let Some(Ok([power, disk])) = app.atx.as_ref().map(|atx| atx.leds()) else {
+                        continue;
+                    };
+                    vec![LEDS, power.into(), disk.into()].into()
+                }
+            };
+            if sender.send(Message::Binary(message)).await.is_err() {
+                return;
+            }
+        }
+    };
+
+    let receive = async {
+        let mut operator = Operator::new(&app.hid);
+        let mut silence = 0;
+        while silence < 6 {
+            match timeout(Duration::from_secs(5), receiver.next()).await {
+                Ok(Some(Ok(message))) if app.auth.valid(token) => {
+                    silence = 0;
+                    if let Message::Binary(message) = message {
+                        operate(app, &mut operator, &message);
+                    }
+                }
+                Ok(_) => return,
+                // ブラウザーはPingに必ず答える。答えがなければ回線が切れたとみて、押したままのキーを離す
+                Err(_) => {
+                    silence += 1;
+                    operator.release();
+                }
+            }
+        }
+    };
+
+    tokio::select! {
+        () = send => {}
+        () = receive => {}
+    }
+}
+
+/// ブラウザーからの1件。先頭の1バイトが種類を表す。
+fn operate(app: &Arc<App>, operator: &mut Operator, message: &[u8]) {
+    match *message {
+        [0, key, down] => operator.key(key, down != 0),
+        [1, buttons, x0, x1, y0, y1, wheel] => {
+            operator.pointer([buttons, x0, x1, y0, y1, wheel]);
+        }
+        [2, button @ 0..=2] => {
+            let button = [Button::Power, Button::PowerLong, Button::Reset][usize::from(button)];
+            press(app, button);
+        }
+        [3] => {
+            println!("server: 画面から再起動を頼まれた");
+            process::exit(EXIT_REBOOT);
+        }
+        _ => {}
+    }
+}
+
+/// 途中で接続が切れてもボタンを離すように、接続とは別のタスクで押す。
+fn press(app: &Arc<App>, button: Button) {
+    let Some(atx) = app.atx.clone() else { return };
+    println!("server: {button:?}ボタンを押す");
+    tokio::spawn(async move {
+        if let Err(error) = atx.press(button).await {
+            println!("server: ボタン: {error:#}");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        pairs
+            .iter()
+            .map(|(name, value)| {
+                (
+                    HeaderName::from_static(name),
+                    HeaderValue::from_static(value),
+                )
+            })
+            .collect()
+    }
+
+    async fn same_origin(pairs: &[(&'static str, &'static str)]) -> bool {
+        let (mut parts, ()) = axum::http::Request::new(()).into_parts();
+        parts.headers = headers(pairs);
+        SameOrigin::from_request_parts(&mut parts, &())
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn accepts_only_its_own_origin() {
+        assert!(same_origin(&[("origin", "https://kvm"), ("host", "kvm")]).await);
+        assert!(!same_origin(&[("origin", "https://evil"), ("host", "kvm")]).await);
+        assert!(!same_origin(&[("origin", "http://kvm"), ("host", "kvm")]).await);
+        assert!(!same_origin(&[("origin", "null"), ("host", "kvm")]).await);
+        assert!(!same_origin(&[("host", "kvm")]).await);
+        assert!(!same_origin(&[]).await);
+    }
+
+    #[test]
+    fn finds_the_session_cookie() {
+        let token = "ab".repeat(32);
+        let value = format!("other=1; {COOKIE}={token}").leak();
+        assert_eq!(cookie(&headers(&[("cookie", value)])), Some([0xab; 32]));
+        assert_eq!(cookie(&headers(&[("cookie", "__Host-session=ab")])), None);
+        assert_eq!(cookie(&headers(&[])), None);
+    }
+}

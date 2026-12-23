@@ -1,0 +1,14 @@
+[package]
+name = "init"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+common = { path = "../common" }
+libc = "0.2"
+rustix = { version = "1", features = ["mount", "rand", "stdio", "system", "thread"] }
