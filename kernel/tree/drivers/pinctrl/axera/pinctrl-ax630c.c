@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+// Changed for open-nanokvm-atx, December 2026.
 /*
  * Axera AX630C (AX620E family) pin controller.
  *
@@ -46,27 +47,10 @@
 #include "../pinmux.h"
 #include "pinctrl-ax630c.h"
 
-/*
- * DPHY-TX pads cannot simply be muxed. Before a CDTX_* pad moves to a non-zero
- * function the D-PHY transmitter must be held in soft reset with its MIPI
- * enable cleared, both of which live outside this controller. The board points
- * at them with two syscon phandles; without them those six pads (LED sense and
- * the touch panel) are left alone rather than half-programmed.
- */
-struct ax630c_dphytx {
-	struct regmap *reset;
-	u32 reset_reg;
-	u32 reset_bit;
-	struct regmap *mipien;
-	u32 mipien_reg;
-	bool present;
-};
-
 struct ax630c_pinctrl {
 	struct device *dev;
 	struct pinctrl_dev *pctl;
 	void __iomem *base[2];
-	struct ax630c_dphytx dphytx;
 	/* Function selected before a pad was taken for GPIO, to restore. */
 	u8 saved_func[AX630C_NUM_PADS];
 };
@@ -144,28 +128,33 @@ static int ax630c_mux_value(unsigned int pin, unsigned int func)
 }
 
 /*
- * Hold the D-PHY transmitter in reset with MIPI signalling disabled. The pad
- * write happens while it is parked like this; nothing here brings it back,
- * which matches the vendor and U-Boot sequences -- the D-PHY driver owns
- * bringing the transmitter up afterwards.
+ * U-Boot leaves the D-PHY transmitter running after the boot logo, and while it
+ * runs a CDTX_* pad with any other function reads 0 whatever is on the ball.
+ * Hold it in reset with MIPI signalling disabled, as the vendor kernel does.
+ *
+ * axera,dphytx-reset  = <&syscon 0xB8 6>   (regmap, set-alias register, bit)
+ * axera,dphytx-mipien = <&syscon 0x10C>    (regmap, register)
+ *
+ * They are looked up on use and not in probe: the second one needs a clock,
+ * and the clock driver probes later than this one.
  */
 static int ax630c_dphytx_park(struct ax630c_pinctrl *pc)
 {
-	int ret;
+	struct device_node *np = pc->dev->of_node;
+	struct regmap *reset, *mipien;
+	unsigned int bit[2], reg;
 
-	if (!pc->dphytx.present) {
-		dev_err(pc->dev,
-			"a DPHY-TX pad needs axera,dphytx-reset and axera,dphytx-mipien\n");
-		return -ENODEV;
-	}
+	reset = syscon_regmap_lookup_by_phandle_args(np, "axera,dphytx-reset",
+						     2, bit);
+	if (IS_ERR(reset))
+		return PTR_ERR(reset);
+	mipien = syscon_regmap_lookup_by_phandle_args(np, "axera,dphytx-mipien",
+						      1, &reg);
+	if (IS_ERR(mipien))
+		return PTR_ERR(mipien);
 
-	ret = regmap_update_bits(pc->dphytx.reset, pc->dphytx.reset_reg,
-				 BIT(pc->dphytx.reset_bit),
-				 BIT(pc->dphytx.reset_bit));
-	if (ret)
-		return ret;
-
-	return regmap_write(pc->dphytx.mipien, pc->dphytx.mipien_reg, 0);
+	return regmap_write(reset, bit[0], BIT(bit[1])) ?:
+	       regmap_write(mipien, reg, 0);
 }
 
 static int ax630c_set_mux(struct pinctrl_dev *pctldev, unsigned int func,
@@ -221,11 +210,18 @@ static int ax630c_gpio_request_enable(struct pinctrl_dev *pctldev,
 	struct ax630c_pinctrl *pc = pinctrl_dev_get_drvdata(pctldev);
 	const struct ax630c_pad *pad = &ax630c_pads[pin];
 	u32 cur;
+	int ret;
 
 	if (pad->gpio_mux == AX630C_NO_GPIO) {
 		dev_err(pc->dev, "pad %s has no GPIO function\n",
 			ax630c_pin_descs[pin].name);
 		return -ENOTSUPP;
+	}
+
+	if (pad->dphytx) {
+		ret = ax630c_dphytx_park(pc);
+		if (ret)
+			return ret;
 	}
 
 	cur = FIELD_GET(AX630C_FUNC_MASK, ax630c_pad_read(pc, pin));
@@ -384,49 +380,6 @@ static struct pinctrl_desc ax630c_pinctrl_desc = {
 
 /* --- probe -------------------------------------------------------------- */
 
-/*
- * axera,dphytx-reset  = <&syscon 0xB8 6>   (regmap, register, bit)
- * axera,dphytx-mipien = <&syscon 0x10C>    (regmap, register)
- *
- * Both optional: a board that never muxes a CDTX_* pad away from function 0
- * does not need them.
- */
-static int ax630c_parse_dphytx(struct ax630c_pinctrl *pc)
-{
-	struct device_node *np = pc->dev->of_node;
-	struct of_phandle_args args;
-	int ret;
-
-	ret = of_parse_phandle_with_fixed_args(np, "axera,dphytx-reset", 2, 0,
-					       &args);
-	if (ret)
-		return 0;
-
-	pc->dphytx.reset = syscon_node_to_regmap(args.np);
-	pc->dphytx.reset_reg = args.args[0];
-	pc->dphytx.reset_bit = args.args[1];
-	of_node_put(args.np);
-	if (IS_ERR(pc->dphytx.reset))
-		return dev_err_probe(pc->dev, PTR_ERR(pc->dphytx.reset),
-				     "bad axera,dphytx-reset syscon\n");
-
-	ret = of_parse_phandle_with_fixed_args(np, "axera,dphytx-mipien", 1, 0,
-					       &args);
-	if (ret)
-		return dev_err_probe(pc->dev, ret,
-				     "axera,dphytx-reset without axera,dphytx-mipien\n");
-
-	pc->dphytx.mipien = syscon_node_to_regmap(args.np);
-	pc->dphytx.mipien_reg = args.args[0];
-	of_node_put(args.np);
-	if (IS_ERR(pc->dphytx.mipien))
-		return dev_err_probe(pc->dev, PTR_ERR(pc->dphytx.mipien),
-				     "bad axera,dphytx-mipien syscon\n");
-
-	pc->dphytx.present = true;
-	return 0;
-}
-
 static int ax630c_pinctrl_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -447,10 +400,6 @@ static int ax630c_pinctrl_probe(struct platform_device *pdev)
 					     "failed to map pinctrl window %u\n",
 					     i);
 	}
-
-	ret = ax630c_parse_dphytx(pc);
-	if (ret)
-		return ret;
 
 	/*
 	 * Register the controller before adding groups and functions -- both

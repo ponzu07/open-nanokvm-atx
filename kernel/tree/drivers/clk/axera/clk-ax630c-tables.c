@@ -568,7 +568,12 @@ static const struct ax630c_clk ax630c_common_clks[] = {
 	AX630C_GATE_C(AX630C_CLK_NX_VO1_COMM_EB, "clk_nx_vo1_comm_eb", "clk_nx_vo1_comm_divn", 0x24, 13, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_NX_VO0_COMM_EB, "clk_nx_vo0_comm_eb", "clk_nx_vo0_comm_divn", 0x24, 12, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_ISP_MM_EB, "clk_isp_mm_eb", "clk_isp_mm_sel", 0x24, 11, CLK_SET_RATE_PARENT),
-	AX630C_GATE_C(AX630C_CLK_DPHYTX_TLB_EB, "clk_dphytx_tlb_eb", "cpll_24m", 0x24, 10, CLK_SET_RATE_PARENT),
+	/*
+	 * The pin controller writes behind this gate through a regmap that opens
+	 * it only for the access. On hardware such a write had no effect; with
+	 * the clock always running it does.
+	 */
+	AX630C_GATE_C(AX630C_CLK_DPHYTX_TLB_EB, "clk_dphytx_tlb_eb", "cpll_24m", 0x24, 10, CLK_SET_RATE_PARENT | CLK_IS_CRITICAL),
 	AX630C_GATE_C(AX630C_CLK_DPHYRX_TLB_EB, "clk_dphyrx_tlb_eb", "cpll_24m", 0x24, 9, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_AUDIO_TLB_EB, "clk_audio_tlb_eb", "cpll_24m", 0x24, 8, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_1X_VO1_COMM_EB, "clk_1x_vo1_comm_eb", "clk_1x_vo1_comm_divn", 0x24, 7, CLK_SET_RATE_PARENT),

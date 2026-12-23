@@ -189,7 +189,7 @@
 /*
  * atx-powerとatx-resetはボタン、atx-hdd-ledとatx-power-ledはPCのLED。
  * LEDは点灯中に0が読める。gpio2の10から19の端子はD-PHYの送信側と共用で、
- * 純正のU-Bootが送信側を止めていることに頼る。
+ * 起動ロゴを出したU-Bootが動かしたままにするため、pinctrlが止める。
  */
 &gpio0 {
 	gpio-line-names = "", "", "", "", "", "", "", "atx-power";

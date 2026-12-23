@@ -112,6 +112,8 @@
 			compatible = "axera,ax630c-pinctrl";
 			reg = <0x0 0x2300000 0x0 0xb000>,
 			      <0x0 0x104f0000 0x0 0x3000>;
+			axera,dphytx-reset = <&dispc_clk 0xb8 6>;
+			axera,dphytx-mipien = <&dphytx 0x10c>;
 		};
 
 		common_clk: clock-controller@2340000 {
@@ -119,6 +121,12 @@
 			reg = <0x0 0x2340000 0x0 0x10000>;
 			#clock-cells = <1>;
 			#reset-cells = <1>;
+		};
+
+		dphytx: syscon@23f1000 {
+			compatible = "axera,ax630c-dphytx", "syscon";
+			reg = <0x0 0x23f1000 0x0 0x1000>;
+			clocks = <&common_clk AX630C_CLK_DPHYTX_TLB_EB>;
 		};
 
 		vin: video-capture@2400000 {
