@@ -104,8 +104,7 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
         let _ = progress.send(());
         if checked.elapsed() > Duration::from_secs(1) {
             checked = Instant::now();
-            // リフレッシュレートの表示は揺れるので、大きさだけを比べる
-            if Mode::read().is_none_or(|now| (now.width, now.height) != (mode.width, mode.height)) {
+            if Mode::read().is_none_or(|now| !now.is_same(mode)) {
                 return Ok(());
             }
             server.send_status(&mode.to_string())?;
@@ -201,8 +200,15 @@ impl Mode {
         Some(Self {
             width: read("width")?,
             height: read("height")?,
-            fps: read("fps")?,
+            // 測れなかったときも、目安があれば符号化できる
+            fps: read("fps").filter(|fps| *fps <= 240).unwrap_or(60),
         })
+    }
+
+    /// 測ったリフレッシュレートは、同じ映像でも1だけ揺れる。
+    fn is_same(self, other: Self) -> bool {
+        (self.width, self.height) == (other.width, other.height)
+            && self.fps.abs_diff(other.fps) <= 1
     }
 }
 

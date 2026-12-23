@@ -212,7 +212,8 @@ struct lt6911 {
 	int rx_irq;
 	int tx_irq;
 
-	struct work_struct info_work;
+	struct delayed_work info_work;
+	unsigned int info_retries;
 	struct delayed_work detect_work;
 
 	/*
@@ -303,7 +304,7 @@ static int lt6911_force_param_set(const char *val,
 		goto out;
 
 	if (old != -1 && *(int *)kp->arg == -1)
-		schedule_work(&lt6911_instance->info_work);
+		mod_delayed_work(system_wq, &lt6911_instance->info_work, 0);
 	else if (force_width > 0 && force_height > 0)
 		lt6911_force_resolution(lt6911_instance, force_width,
 					force_height, force_fps);
@@ -1291,7 +1292,7 @@ static int lt6911_video_stable(struct lt6911 *lt)
 	dev_dbg(lt->dev, "%ux%u@%u, hdcp %02x\n", width, height, fps, hdcp);
 	lt6911_bump_status(lt);
 
-	return 0;
+	return fps ? 0 : -EAGAIN;
 }
 
 static void lt6911_video_lost(struct lt6911 *lt, bool known)
@@ -1340,17 +1341,22 @@ static void lt6911_audio_update(struct lt6911 *lt, bool present)
 
 static void lt6911_info_work_fn(struct work_struct *work)
 {
-	struct lt6911 *lt = container_of(work, struct lt6911, info_work);
+	struct lt6911 *lt = container_of(to_delayed_work(work), struct lt6911,
+					 info_work);
 	enum lt6911_video video;
 	bool audio;
+	int ret;
 
 	mutex_lock(&lt->chip_lock);
 
-	if (lt6911_enable(lt))
+	ret = lt6911_enable(lt);
+	if (ret)
 		goto out;
-	if (lt6911_disable_watchdog(lt))
+	ret = lt6911_disable_watchdog(lt);
+	if (ret)
 		goto disable;
-	if (lt6911_get_signal_state(lt, &video, &audio))
+	ret = lt6911_get_signal_state(lt, &video, &audio);
+	if (ret)
 		goto disable;
 
 	switch (video) {
@@ -1362,7 +1368,9 @@ static void lt6911_info_work_fn(struct work_struct *work)
 		if (force_width > 0 && force_height > 0)
 			lt6911_force_resolution(lt, force_width, force_height,
 						force_fps);
-		else if (lt6911_video_stable(lt))
+		else
+			ret = lt6911_video_stable(lt);
+		if (ret)
 			goto disable;
 		break;
 	case LT6911_VIDEO_GONE:
@@ -1379,6 +1387,12 @@ disable:
 	lt6911_disable(lt);
 out:
 	mutex_unlock(&lt->chip_lock);
+
+	/* One pulse per change, so nothing else would repeat a failed read. */
+	if (ret && lt->info_retries) {
+		lt->info_retries--;
+		schedule_delayed_work(&lt->info_work, HZ);
+	}
 }
 
 static void lt6911_detect_work_fn(struct work_struct *work)
@@ -1400,7 +1414,8 @@ static irqreturn_t lt6911_int_irq(int irq, void *data)
 {
 	struct lt6911 *lt = data;
 
-	schedule_work(&lt->info_work);
+	lt->info_retries = 5;
+	mod_delayed_work(system_wq, &lt->info_work, 0);
 
 	return IRQ_HANDLED;
 }
@@ -2244,7 +2259,7 @@ static int lt6911_probe(struct i2c_client *client)
 	 * work near the end of module init, so an interrupt arriving in
 	 * between schedules a work_struct that has never been initialised.
 	 */
-	INIT_WORK(&lt->info_work, lt6911_info_work_fn);
+	INIT_DELAYED_WORK(&lt->info_work, lt6911_info_work_fn);
 	INIT_DELAYED_WORK(&lt->detect_work, lt6911_detect_work_fn);
 
 	lt6911_init_text(lt);
@@ -2363,7 +2378,7 @@ err_proc:
 	lt6911_proc_exit(lt);
 err_irq:
 	lt6911_free_irqs(lt);
-	cancel_work_sync(&lt->info_work);
+	cancel_delayed_work_sync(&lt->info_work);
 	cancel_delayed_work_sync(&lt->detect_work);
 err_power:
 	mutex_lock(&lt6911_instance_lock);
@@ -2391,7 +2406,7 @@ static void lt6911_remove(struct i2c_client *client)
 	 * the thing it touches is gone.
 	 */
 	lt6911_free_irqs(lt);
-	cancel_work_sync(&lt->info_work);
+	cancel_delayed_work_sync(&lt->info_work);
 	cancel_delayed_work_sync(&lt->detect_work);
 	lt6911_proc_exit(lt);
 
