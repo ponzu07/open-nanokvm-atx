@@ -3,8 +3,8 @@
 set -eu
 cd "$(dirname "$0")"
 
-version=6.18.70
-sha256=92226180b2aebb92a50e71842f84d94d032ac5bbca38adbb9fd975ddeba4c31c
+version=6.18.71
+sha256=d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536
 tarball=target/linux-$version.tar.xz
 
 if [ "${1-}" != inside ]; then
