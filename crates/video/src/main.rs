@@ -115,6 +115,9 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
         }
 
         let Some(index) = capture.newest(Duration::from_secs(2))? else {
+            if mode.has_changed() {
+                return Ok(());
+            }
             bail!("no frames");
         };
         packet.clear();
@@ -126,7 +129,7 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
 
         if checked.is_none_or(|time| time.elapsed() > Duration::from_secs(1)) {
             checked = Some(Instant::now());
-            if Mode::read().is_none_or(|now| !now.is_same(mode)) {
+            if mode.has_changed() {
                 return Ok(());
             }
             server.send_status(&mode.to_string())?;
@@ -213,10 +216,11 @@ impl Mode {
         })
     }
 
-    /// 測ったリフレッシュレートは、同じ映像でも1だけ揺れる。
-    fn is_same(self, other: Self) -> bool {
-        (self.width, self.height) == (other.width, other.height)
-            && self.fps.abs_diff(other.fps) <= 1
+    /// 届いている映像が変わったか。測ったリフレッシュレートは、同じ映像でも1だけ揺れる。
+    fn has_changed(self) -> bool {
+        Self::read().is_none_or(|now| {
+            (now.width, now.height) != (self.width, self.height) || now.fps.abs_diff(self.fps) > 1
+        })
     }
 }
 
