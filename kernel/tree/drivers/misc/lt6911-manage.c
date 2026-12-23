@@ -239,14 +239,14 @@ static int lt6911_get_fps(struct lt6911 *lt, u16 *fps)
 
 	/* A bridge that has not locked reports zero totals. */
 	if (!htotal || !vtotal)
-		return -EAGAIN;
+		return -ENODATA;
 
 	/*
 	 * clk is 20 bits and each total is 16, so the products cannot
 	 * overflow u32.
 	 */
 	*fps = (clk * 2000U) / ((u32)htotal * vtotal);
-	return *fps ? 0 : -EAGAIN;
+	return *fps ? 0 : -ENODATA;
 }
 
 static int lt6911_get_mode(struct lt6911 *lt, struct lt6911_mode *mode)
@@ -264,13 +264,13 @@ static int lt6911_get_mode(struct lt6911 *lt, struct lt6911_mode *mode)
 	if (signal == LT6911_HDMI_SIGNAL_GONE)
 		return 0;
 	if (signal != LT6911_HDMI_SIGNAL_STABLE)
-		return -EAGAIN;
+		return -ENODATA;
 
 	ret = lt6911_get_res(lt, &mode->width, &mode->height);
 	if (ret)
 		return ret;
 	if (!mode->width || !mode->height)
-		return -EAGAIN;
+		return -ENODATA;
 
 	return lt6911_get_fps(lt, &mode->fps);
 }
@@ -302,7 +302,7 @@ static irqreturn_t lt6911_thread(int irq, void *data)
 		}
 
 		/* If the chip does not answer, the old mode may still hold. */
-		if (!ret || ret == -EAGAIN || tries == 1) {
+		if (!ret || ret == -ENODATA || tries == 1) {
 			mutex_lock(&lt->lock);
 			lt->mode = mode;
 			mutex_unlock(&lt->lock);
