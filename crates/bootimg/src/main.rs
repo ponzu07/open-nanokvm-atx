@@ -10,6 +10,8 @@ use anyhow::{Context, Result, ensure};
 
 /// U-Bootのsecureboot.hにあるimg_headerの大きさ。
 const HEADER_SIZE: usize = 1024;
+/// 圧縮したデータがこれより小さいと、U-Bootは展開する回路に渡す長さを間違え、末尾が壊れる。
+const MIN_PAYLOAD: usize = 8 * 1024 + 16;
 
 fn main() -> Result<()> {
     let mut arguments = env::args_os().skip(1);
@@ -17,9 +19,19 @@ fn main() -> Result<()> {
     let output = arguments.next().context("出力がない")?;
     let data = fs::read(&input).with_context(|| input.display().to_string())?;
     ensure!(!data.is_empty(), "{}: 空のファイル", input.display());
-    let payload = axgzip::compress(&data);
+    let payload = compress(data);
     let image = [header(&payload).as_flattened(), &payload].concat();
     fs::write(&output, image).with_context(|| output.display().to_string())
+}
+
+/// カーネルもデバイスツリーも自分の長さを持つので、後ろに足したデータは読まれない。
+fn compress(mut data: Vec<u8>) -> Vec<u8> {
+    let mut payload = axgzip::compress(&data);
+    while payload.len() < MIN_PAYLOAD {
+        data.extend(&payload); // 圧縮した結果は、それ以上ほとんど縮まない
+        payload = axgzip::compress(&data);
+    }
+    payload
 }
 
 /// 署名の欄は空にする。U-Bootが署名を確かめるのは、ヒューズでその設定にしたチップだけ。
@@ -43,7 +55,12 @@ fn sum(words: impl Iterator<Item = u32>) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::header;
+    use super::{MIN_PAYLOAD, compress, header};
+
+    #[test]
+    fn small_data_is_extended() {
+        assert!(compress(vec![1; 5000]).len() >= MIN_PAYLOAD);
+    }
 
     #[test]
     fn header_describes_the_payload() {
