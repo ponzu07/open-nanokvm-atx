@@ -1293,8 +1293,8 @@ static void ovc_fill_pix_format(struct v4l2_pix_format *pix)
 	pix->height = clamp_t(u32, pix->height, OVC_MIN_HEIGHT, OVC_MAX_HEIGHT);
 	pix->field = V4L2_FIELD_NONE;
 	pix->colorspace = V4L2_COLORSPACE_SRGB;
-	/* packed 4:2:2, stride == width (spec target path: zero ISP) */
-	pix->bytesperline = pix->width * 2;
+	/* packed 4:2:2; the write DMA counts the stride in units of 8 bytes */
+	pix->bytesperline = ALIGN(pix->width * 2, 8);
 	pix->sizeimage = pix->bytesperline * pix->height;
 }
 

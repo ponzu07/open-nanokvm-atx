@@ -23,6 +23,8 @@ pub struct Frame {
 pub struct Layout {
     pub width: u32,
     pub height: u32,
+    /// 入力の1行の画素数
+    stride: u32,
     /// マクロブロック(MB、16x16画素)で数えた大きさ
     mb_width: u32,
     mb_height: u32,
@@ -43,7 +45,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(width: u32, height: u32) -> Self {
+    pub fn new(width: u32, height: u32, stride: u32) -> Self {
         let mb_width = width.div_ceil(16);
         let mb_height = height.div_ceil(16);
         let ref_mbs = mb_width.next_multiple_of(4) * mb_height.next_multiple_of(4);
@@ -72,6 +74,7 @@ impl Layout {
         Self {
             width,
             height,
+            stride,
             mb_width,
             mb_height,
             ref_mbs,
@@ -95,7 +98,7 @@ impl Layout {
 
     /// 入力の1フレームの大きさ。YUYVは1画素2バイト。
     pub fn input_size(&self) -> u32 {
-        2 * self.width * self.height
+        2 * self.stride * self.height
     }
 
     /// レジスターの設定。添字がレジスターの番号で、0は使わない。
@@ -120,7 +123,7 @@ impl Layout {
         r[193] = if idr { 0x0010_010d } else { 0x0020_0109 }
             | u32::from(right >= 8) << 6
             | u32::from(bottom >= 8) << 4;
-        r[210] = (self.width / 16) << 16 | (self.width % 16) << 12 | 0xff8;
+        r[210] = self.stride << 12 | 0xff8;
         r[212] = pitch << 16 | 0xff8;
         r[213] = pitch << 16 | 0x3fe0;
         r[237] = pitch << 16 | 0x44;
@@ -145,7 +148,7 @@ impl Layout {
         r[12] = input;
         // YUYVでは使われないが、純正と同じく入力の続きを指しておく
         r[13] = input.wrapping_add(self.input_size());
-        r[14] = input.wrapping_add(3 * self.width * self.height);
+        r[14] = input.wrapping_add(3 * self.stride * self.height);
         r[15] = memory + self.luma[now];
         r[16] = memory + self.chroma[now];
         r[27] = memory + self.s27 + 0x300;
@@ -259,7 +262,8 @@ mod tests {
             let mut cells = line.split(' ');
             let kind = cells.next().unwrap();
             let mut field = || cells.next().unwrap().parse().unwrap();
-            let layout = Layout::new(field(), field());
+            let (width, height) = (field(), field());
+            let layout = Layout::new(width, height, width);
             let frame = Frame {
                 number: field(),
                 qp: field(),
@@ -305,7 +309,7 @@ mod tests {
             qp: 32,
             init_qp: 32,
         };
-        let commands = Layout::new(1920, 1080).commands(0, 0, 0x1_2345_6800, &frame);
+        let commands = Layout::new(1920, 1080, 1920).commands(0, 0, 0x1_2345_6800, &frame);
         assert_eq!(commands.len(), 570);
         assert_eq!(commands[..4], [0xb001_0068, 0, 0, 0]);
         assert_eq!(commands[554..558], [0xb200_1000, 0x2345_6800, 1, 0]);

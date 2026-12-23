@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, bail};
 use capture::Capture;
 use common::{REQUEST_KEY, packet};
 use rustix::net::{RecvFlags, recv};
@@ -81,19 +81,15 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
     thread::spawn(move || watch(&watched));
 
     let mut rate = server.rate;
+    let capture = Capture::open(mode.width, mode.height)?;
     let mut encoder = Encoder::open(Settings {
         width: mode.width,
         height: mode.height,
+        stride: capture.stride / 2, // 1画素は2バイト
         fps: mode.fps,
         bitrate: rate * 1000,
         gop: mode.fps * KEY_INTERVAL,
     })?;
-    let capture = Capture::open(mode.width, mode.height)?;
-    // 取り込みはバイト、エンコーダーは画素で数える
-    ensure!(
-        capture.stride == 2 * encoder.stride(),
-        "capture and encoder use different line lengths"
-    );
     let inputs = capture
         .buffers()
         .iter()

@@ -229,6 +229,7 @@ mod tests {
             let mut rate = RateControl::new(&Settings {
                 width,
                 height,
+                stride: width,
                 fps: 60,
                 bitrate: 8_000_000,
                 gop,

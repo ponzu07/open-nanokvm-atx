@@ -24,6 +24,8 @@ pub struct Settings {
     pub width: u32,
     /// 64から2400までの偶数
     pub height: u32,
+    /// 入力の1行の画素数。widthから4096まで
+    pub stride: u32,
     /// 1から240まで
     pub fps: u32,
     /// 目標のビットレート(bit/s)
@@ -48,11 +50,17 @@ pub struct Encoder {
 impl Encoder {
     /// /dev/es_vencを開いて準備する。最初のフレームはキーフレームになる。
     pub fn open(settings: Settings) -> io::Result<Self> {
-        let Settings { width, height, .. } = settings;
+        let Settings {
+            width,
+            height,
+            stride,
+            ..
+        } = settings;
         let supported = (64..=4096).contains(&width)
             && (64..=2400).contains(&height)
             && width.is_multiple_of(2)
             && height.is_multiple_of(2)
+            && (width..=4096).contains(&stride)
             && (1..=240).contains(&settings.fps)
             && settings.bitrate > 0
             // スライスヘッダーのフレーム番号は16ビット
@@ -62,18 +70,13 @@ impl Encoder {
         }
         let rate = RateControl::new(&settings);
         Ok(Self {
-            device: Device::open(Layout::new(width, height))?,
+            device: Device::open(Layout::new(width, height, stride))?,
             headers: headers::parameter_sets(width, height, settings.fps, rate.seed),
             init_qp: rate.seed,
             rate,
             gop: settings.gop,
             number: 0,
         })
-    }
-
-    /// 入力の1行の画素数。これと違う間隔で並んだ画像は、斜めにずれて符号化される。
-    pub fn stride(&self) -> u32 {
-        self.device.layout.width
     }
 
     /// YUYV(4:2:2)の画像が入るdma-bufを、入力として取り込む。
@@ -130,6 +133,7 @@ mod tests {
         let settings = Settings {
             width: 1920,
             height: 1080,
+            stride: 1920,
             fps: 60,
             bitrate: 8_000_000,
             gop: 60,
@@ -145,6 +149,10 @@ mod tests {
             },
             Settings {
                 height: 62,
+                ..settings
+            },
+            Settings {
+                stride: 1918,
                 ..settings
             },
             Settings { fps: 0, ..settings },
