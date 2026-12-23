@@ -27,6 +27,9 @@ use vc8000e::{Encoder, Settings};
 /// 1件の先頭に付ける、長さと種類。
 const HEADER: usize = 5;
 
+/// 今届いている映像の幅、高さ、リフレッシュレート。映像がなければすべて0。
+const MODE: &str = "/sys/bus/i2c/devices/0-002b/mode";
+
 /// キーフレームの間隔(秒)。
 const KEY_INTERVAL: u32 = 2;
 
@@ -193,15 +196,20 @@ struct Mode {
 impl Mode {
     /// 今届いている映像。なければNoneを返す。
     fn read() -> Option<Self> {
-        let read = |name| -> Option<u32> {
-            let text = fs::read_to_string(format!("/proc/lt6911_info/{name}")).ok()?;
-            text.trim().parse().ok().filter(|&value| value > 0)
-        };
-        Some(Self {
-            width: read("width")?,
-            height: read("height")?,
+        Self::parse(&fs::read_to_string(MODE).ok()?)
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut values = text
+            .split_whitespace()
+            .map_while(|value| value.parse().ok());
+        let mut next = || values.next();
+        let (width, height, fps) = (next()?, next()?, next()?);
+        (width > 0 && height > 0).then_some(Self {
+            width,
+            height,
             // 測れなかったときも、目安があれば符号化できる
-            fps: read("fps").filter(|fps| *fps <= 240).unwrap_or(60),
+            fps: if (1..=240).contains(&fps) { fps } else { 60 },
         })
     }
 
@@ -215,5 +223,19 @@ impl Mode {
 impl fmt::Display for Mode {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}x{} {}Hz", self.width, self.height, self.fps)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Mode;
+
+    #[test]
+    fn reads_the_mode() {
+        let read = |text| Mode::parse(text).map(|mode| mode.to_string());
+        assert_eq!(read("2560 1440 59\n").as_deref(), Some("2560x1440 59Hz"));
+        assert_eq!(read("2560 1440 0\n").as_deref(), Some("2560x1440 60Hz"));
+        assert_eq!(read("0 0 0\n"), None);
+        assert_eq!(read(""), None);
     }
 }

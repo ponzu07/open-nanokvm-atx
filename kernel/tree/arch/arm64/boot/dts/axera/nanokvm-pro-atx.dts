@@ -206,7 +206,7 @@
 	gpio-line-names =
 		"", "", "", "", "", "", "", "",
 		"", "", "atx-hdd-led", "atx-power-led";
-	gpio-reserved-ranges = <0 10>, <12 5>, <20 12>;
+	gpio-reserved-ranges = <0 10>, <12 5>, <18 14>;
 };
 
 &uart0 {
@@ -282,8 +282,6 @@
 		hdmi-power-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 		loopout-gpios = <&gpio0 21 GPIO_ACTIVE_LOW>,
 				<&gpio2 17 GPIO_ACTIVE_LOW>;
-		hdmi-rx-detect-gpios = <&gpio2 18 GPIO_ACTIVE_LOW>;
-		hdmi-tx-detect-gpios = <&gpio2 19 GPIO_ACTIVE_LOW>;
 
 		port {
 			lt6911_out: endpoint {
