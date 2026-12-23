@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Build feature flags (see PROVENANCE.md for why each is on/off):
+# Build feature flags:
 #   HANTROVCMD_ENABLE_IP_SUPPORT : on  -> ASIC_VCMD_SWREG_AMOUNT = 64, matches
 #                                         the AX630C VCMD engine (hw_version_id
 #                                         0x43421500)
@@ -9,9 +9,9 @@
 #   SUPPORT_WATCHDOG             : off -> keep the port minimal
 ccflags-y += -DHANTROVCMD_ENABLE_IP_SUPPORT
 ccflags-y += -I$(src)/eswin
-# The vendored eswin source carries its own unused-symbol noise; it is
-# deliberately kept unmodified so it can be re-synced from upstream eswin.
+# The vendored eswin source carries its own unused-symbol noise.
 ccflags-y += -Wno-unused-variable -Wno-unused-function
+ccflags-y += -Wno-missing-prototypes -Wno-missing-declarations
 
 obj-$(CONFIG_VIDEO_AX630C_VC8000E) += ax630c_venc_vcmd.o
 ax630c_venc_vcmd-y := ax630c_vcmd_glue.o \

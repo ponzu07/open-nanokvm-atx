@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+// Changed for open-nanokvm-atx, December 2026.
 /*
  * open_vin_capture -- open V4L2 VIN/IFE capture video node for the Axera
  * AX630C (replaces the vendor ax_proton bypass/IFE-WDMA path). Epic #55 /
@@ -54,6 +55,7 @@
 #include <linux/of_reserved_mem.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/iosys-map.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
@@ -350,6 +352,7 @@ struct ovc_dev {
 	struct v4l2_pix_format fmt;
 	/* Size of the reserved-memory pool, for the queue_setup buffer cap. */
 	resource_size_t carveout_size;
+	int irq;
 };
 
 static inline struct ovc_buffer *to_ovc_buffer(struct vb2_v4l2_buffer *vbuf)
@@ -1163,6 +1166,29 @@ static int ovc_csi2_stream(struct ovc_dev *ovc, bool on)
 	return (ret == -ENOIOCTLCMD) ? 0 : ret;
 }
 
+/* Waits until the three AXI masters have written out what they hold. */
+static int ovc_axi_quiesce(struct ovc_dev *ovc)
+{
+	u32 busy;
+
+	ovc_wr(ovc, OVC_AXI_IFE_CTRL, U32_MAX);
+	ovc_wr(ovc, OVC_AXI_ITP_CTRL, U32_MAX);
+	ovc_wr(ovc, OVC_AXI_YUV_CTRL, U32_MAX);
+	return read_poll_timeout(ovc_rd, busy, !busy, 200, 10000, false,
+				 ovc, OVC_AXI_IFE_STAT) ?:
+	       read_poll_timeout(ovc_rd, busy, !busy, 200, 10000, false,
+				 ovc, OVC_AXI_ITP_STAT) ?:
+	       read_poll_timeout(ovc_rd, busy, !busy, 200, 10000, false,
+				 ovc, OVC_AXI_YUV_STAT);
+}
+
+static void ovc_axi_resume(struct ovc_dev *ovc)
+{
+	ovc_wr(ovc, OVC_AXI_IFE_CTRL, 0);
+	ovc_wr(ovc, OVC_AXI_ITP_CTRL, 0);
+	ovc_wr(ovc, OVC_AXI_YUV_CTRL, 0);
+}
+
 static int ovc_start_streaming(struct vb2_queue *vq, unsigned int count)
 {
 	struct ovc_dev *ovc = vb2_get_drv_priv(vq);
@@ -1185,6 +1211,7 @@ static int ovc_start_streaming(struct vb2_queue *vq, unsigned int count)
 	 *   WDMA channel enable -> IRQ enable -> SIF START (begins capture)
 	 *   -> vbus.
 	 */
+	ovc_axi_resume(ovc);
 	ovc_ife_bypass_setup(ovc);
 	ovc_sif_setup(ovc);
 
@@ -1219,6 +1246,8 @@ static void ovc_stop_streaming(struct vb2_queue *vq)
 {
 	struct ovc_dev *ovc = vb2_get_drv_priv(vq);
 
+	/* The frame-done ISR must not re-arm WDMA while we stop it. */
+	disable_irq(ovc->irq);
 	/* reverse order: stop the source, then the datapath, then the IRQ */
 	ovc_sif_stop(ovc);
 	/* vendor stop case: clear the shadow-load trigger */
@@ -1227,10 +1256,14 @@ static void ovc_stop_streaming(struct vb2_queue *vq)
 	ovc_ife_go(ovc, false);
 	ovc_irq_teardown(ovc);
 
-	ovc_return_buffers(ovc, VB2_BUF_STATE_ERROR);
-
 	/* Receiver last, mirroring start (it was brought up first). */
 	ovc_csi2_stream(ovc, false);
+	if (ovc_axi_quiesce(ovc))
+		dev_warn(ovc->dev, "AXI drain timed out at STREAMOFF\n");
+
+	/* The hardware may write into a buffer up to here. */
+	ovc_return_buffers(ovc, VB2_BUF_STATE_ERROR);
+	enable_irq(ovc->irq);
 }
 
 static const struct vb2_ops ovc_vb2_ops = {
@@ -1622,6 +1655,7 @@ static int ovc_probe(struct platform_device *pdev)
 	 * everything that follows (probe-time int-ctrl programming included). */
 	ovc_ife_bypass_setup(ovc);
 
+	ovc->irq = irq;
 	ret = devm_request_irq(dev, irq, ovc_isr, 0, OVC_DRV_NAME, ovc);
 	if (ret) {
 		dev_err(dev, "request_irq(%d) failed: %d\n", irq, ret);

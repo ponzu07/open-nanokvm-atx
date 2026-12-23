@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+// Changed for open-nanokvm-atx, December 2026.
 /*
  * Lontium LT6911UXC HDMI-to-CSI-2 bridge management, Sipeed NanoKVM-Pro.
  *
@@ -1391,16 +1392,15 @@ static void lt6911_detect_work_fn(struct work_struct *work)
 /* --- interrupts ---------------------------------------------------------- */
 
 /*
- * Threaded because it reads the line back: whether the interrupt is asserted
- * is what decides if there is anything to poll for, and reading a descriptor
- * is allowed to sleep.
+ * The bridge reports a signal change with one short pulse. It can be over
+ * before anything here runs, so the edge counts, not the level: a pulse that
+ * is dropped leaves a wrong size in /proc until the next change.
  */
-static irqreturn_t lt6911_int_thread(int irq, void *data)
+static irqreturn_t lt6911_int_irq(int irq, void *data)
 {
 	struct lt6911 *lt = data;
 
-	if (gpiod_get_value_cansleep(lt->int_gpio) > 0)
-		schedule_work(&lt->info_work);
+	schedule_work(&lt->info_work);
 
 	return IRQ_HANDLED;
 }
@@ -2024,20 +2024,20 @@ static const struct {
 	const struct proc_ops *ops;
 } lt6911_proc_files[] = {
 	{ "chip_id",		0444, &lt6911_chip_id_ops },
-	{ "power",		0666, &lt6911_power_ops },
-	{ "hdmi_power",		0666, &lt6911_hdmi_power_ops },
-	{ "loopout_power",	0666, &lt6911_loopout_power_ops },
-	{ "status",		0666, &lt6911_status_ops },
+	{ "power",		0644, &lt6911_power_ops },
+	{ "hdmi_power",		0644, &lt6911_hdmi_power_ops },
+	{ "loopout_power",	0644, &lt6911_loopout_power_ops },
+	{ "status",		0644, &lt6911_status_ops },
 	{ "width",		0444, &lt6911_width_ops },
 	{ "height",		0444, &lt6911_height_ops },
 	{ "fps",		0444, &lt6911_fps_ops },
 	{ "hdcp",		0444, &lt6911_hdcp_ops },
 	{ "asr",		0444, &lt6911_asr_ops },
 	{ "hdmi_rx_status",	0444, &lt6911_rx_status_ops },
-	{ "hdmi_tx_status",	0666, &lt6911_tx_status_ops },
-	{ "edid",		0666, &lt6911_edid_ops },
+	{ "hdmi_tx_status",	0644, &lt6911_tx_status_ops },
+	{ "edid",		0600, &lt6911_edid_ops },	/* a read blanks the host */
 	{ "edid_snapshot",	0444, &lt6911_edid_snapshot_ops },
-	{ "version",		0666, &lt6911_version_ops },
+	{ "version",		0644, &lt6911_version_ops },
 };
 
 static int lt6911_proc_init(struct lt6911 *lt)
@@ -2142,8 +2142,8 @@ static int lt6911_request_irqs(struct lt6911 *lt)
 	int ret;
 
 	/*
-	 * Both edges on all three lines. The handlers read the pin rather
-	 * than trusting the edge, so a missed or coalesced transition
+	 * Both edges on the two detect lines. Their handler reads the pin
+	 * rather than trusting the edge, so a missed or coalesced transition
 	 * resynchronises on the next one.
 	 *
 	 * These are deliberately not devm_: devm frees IRQs after remove()
@@ -2155,10 +2155,8 @@ static int lt6911_request_irqs(struct lt6911 *lt)
 		return dev_err_probe(dev, lt->int_irq,
 				     "interrupt GPIO has no IRQ\n");
 
-	ret = request_threaded_irq(lt->int_irq, NULL, lt6911_int_thread,
-				   IRQF_TRIGGER_RISING |
-				   IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
-				   "lt6911-int", lt);
+	ret = request_irq(lt->int_irq, lt6911_int_irq, IRQF_TRIGGER_FALLING,
+			  "lt6911-int", lt);
 	if (ret)
 		return dev_err_probe(dev, ret, "cannot request IRQ\n");
 
@@ -2212,7 +2210,7 @@ static int lt6911_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct lt6911 *lt;
-	int ret;
+	int ret, i;
 
 	if (!i2c_check_functionality(client->adapter,
 				     I2C_FUNC_SMBUS_BYTE_DATA |
@@ -2266,13 +2264,17 @@ static int lt6911_probe(struct i2c_client *client)
 	/*
 	 * The vendor reads the chip ID immediately after raising the rail.
 	 * Give the bridge the same 100 ms it gives it everywhere else before
-	 * expecting it to answer.
+	 * expecting it to answer, and more than one chance: without it there
+	 * is no video until the next boot.
 	 */
-	msleep(100);
-
-	mutex_lock(&lt->chip_lock);
-	ret = lt6911_check_chip_id(lt);
-	mutex_unlock(&lt->chip_lock);
+	for (i = 0; i < 5; i++) {
+		msleep(100);
+		mutex_lock(&lt->chip_lock);
+		ret = lt6911_check_chip_id(lt);
+		mutex_unlock(&lt->chip_lock);
+		if (!ret)
+			break;
+	}
 	if (ret)
 		goto err_power;
 
@@ -2369,7 +2371,8 @@ err_power:
 		lt6911_instance = NULL;
 	mutex_unlock(&lt6911_instance_lock);
 	lt6911_set_power(lt, false);
-	lt6911_set_hdmi_power(lt, false);
+	/* The splitter also feeds the monitor. */
+	lt6911_set_hdmi_power(lt, true);
 	return ret;
 }
 

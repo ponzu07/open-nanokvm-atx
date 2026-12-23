@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+// Changed for open-nanokvm-atx, December 2026.
 /*
  * Axera AX630C (AX620E family) DWMAC 4.10a glue -- issue #77, epic #26.
  *
@@ -48,7 +49,7 @@
  * The external PHY's RSTn is GPIO1_A27 (pad EPHY_RSTN) and is no longer this
  * driver's business: #81 gave the SoC a GPIO controller, so the line is
  * reset-gpios on the PHY node and the MDIO core pulses it, with the same 15 ms
- * assert and 75 ms settle, before it reads the PHY's ID. Firmware does not
+ * assert and 75 ms settle, once it has read the PHY's ID. Firmware does not
  * drive it -- on a cold or chip reset every GPIO line comes up an input -- so
  * the pulse still has to happen; it just happens somewhere generic.
  */

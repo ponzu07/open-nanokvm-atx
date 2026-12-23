@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+// Changed for open-nanokvm-atx, December 2026.
 /*
  * AX630C platform glue for the VeriSilicon VC8000E VCMD command-engine driver.
  *
@@ -40,6 +41,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
@@ -65,23 +67,34 @@ extern struct vcmd_config vc8000e_vcmd_core_array[];	/* via vc8000_vcmd_cfg.h */
 int vc8000e_vcmd_init(void);			/* vcmd_mem_init() + hantroenc_vcmd_init() */
 int vc8000e_vcmd_cleanup(void);
 
-/*
- * PM / reset hooks the core calls per core_id. The block's clock and reset are
- * held for the driver's lifetime (the vendor stack gated the clock around each
- * encode from userspace; there is nothing to gain from that here and a gated
- * block reads 0xDEADBEEF), so these stay no-ops.
- */
-int enc_pm_runtime_get(u32 core_id) { (void)core_id; return 0; }
-int enc_pm_runtime_put(u32 core_id) { (void)core_id; return 0; }
-int enc_reset_system(u32 core_id)   { (void)core_id; return 0; }
-EXPORT_SYMBOL(enc_pm_runtime_get);
-EXPORT_SYMBOL(enc_pm_runtime_put);
-EXPORT_SYMBOL(enc_reset_system);
-
 struct ax630c_vcmd {
 	struct clk *clk;
 	struct reset_control *rst;
 };
+
+/*
+ * PM hooks the core calls per core_id. The block's clock is held for the
+ * driver's lifetime (the vendor stack gated the clock around each encode from
+ * userspace; there is nothing to gain from that here and a gated block reads
+ * 0xDEADBEEF), so these stay no-ops.
+ */
+int enc_pm_runtime_get(u32 core_id) { (void)core_id; return 0; }
+int enc_pm_runtime_put(u32 core_id) { (void)core_id; return 0; }
+
+/* Gets a stuck engine back. Called with interrupts off. */
+int enc_reset_system(u32 core_id)
+{
+	struct ax630c_vcmd *vc = platform_get_drvdata(venc_pdev);
+
+	reset_control_assert(vc->rst);
+	udelay(10);
+	reset_control_deassert(vc->rst);
+	udelay(10);
+	return 0;
+}
+EXPORT_SYMBOL(enc_pm_runtime_get);
+EXPORT_SYMBOL(enc_pm_runtime_put);
+EXPORT_SYMBOL(enc_reset_system);
 
 static int ax630c_vcmd_probe(struct platform_device *pdev)
 {
