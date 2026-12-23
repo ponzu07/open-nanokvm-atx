@@ -9,7 +9,9 @@ tarball=target/linux-$version.tar.xz
 
 if [ "${1-}" != inside ]; then
     podman build -q -t open-nanokvm-atx .
+    # カーネルに入るホスト名と日時を決めておき、同じコミットから同じイメージを作る
     exec podman run --rm --security-opt label=disable -v "$PWD:/src" -w /src \
+        --hostname build -e "KBUILD_BUILD_TIMESTAMP=$(git log -1 --format=%cI)" \
         open-nanokvm-atx ./build.sh inside
 fi
 
