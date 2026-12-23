@@ -50,9 +50,12 @@ make_settings() {
     IFS= read -rsp 'もう一度: ' again
     echo >&2
     [[ $password = "$again" ]] || fail '一致しない'
-    mapfile -t addresses < <(ip -4 -o addr show dev eth0 | awk '{ sub("/.*", "", $4); print $4 }')
+    mapfile -t addresses < <(ip -4 -o addr show dev eth0 | awk '{ print $4 }')
     printf '%s\n' "$password" |
-        ./setup "$(hostname)" "$(</sys/class/net/eth0/address)" "${addresses[@]}" "$@"
+        ./setup "$(hostname)" "$(</sys/class/net/eth0/address)" "${addresses[@]%/*}" "$@"
+    if [[ -e /boot/eth.nodhcp ]]; then # 純正で固定IPにしている
+        echo "address ${addresses[0]} $(ip -4 route show default dev eth0 | awk '{ print $3 }')"
+    fi
 }
 
 try() {

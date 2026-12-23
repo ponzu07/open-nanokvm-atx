@@ -9,7 +9,7 @@ description: 部品の役割と、データの流れと、そう作った理由
 | 部品 | 役割 |
 |---|---|
 | [kernel](../kernel) | Linux 6.18 LTSに足すドライバーと設定 |
-| [init](../crates/init) | PID 1。基板の準備、DHCP、videoとserverの見張り |
+| [init](../crates/init) | PID 1。基板の準備、IPアドレスの設定、videoとserverの見張り |
 | [video](../crates/video) | HDMIの取り込みとH.264への圧縮。エンコーダーの制御は[vc8000e](../crates/vc8000e) |
 | [server](../crates/server) | HTTPS、ログイン、画面、キーボードとマウス、電源ボタン |
 | [setup](../crates/setup) | 導入時に純正のシステムの上で動き、鍵と設定を作る |

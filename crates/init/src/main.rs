@@ -105,11 +105,19 @@ fn run() -> Result<()> {
     // 遅い回線で古い映像が溜まらないように、送信待ちを短く保つ
     fs::write("/proc/sys/net/ipv4/tcp_notsent_lowat", "32768")?;
     let interface = retry(|| net::Interface::open("eth0", mac)).context("eth0を使えない")?;
-    let hostname = hostname.to_owned();
-    thread::spawn(move || {
-        let Err(error) = dhcp::run(interface, mac, &hostname);
-        panic!("DHCP: {error:#}");
-    });
+    if let Some(address) = setting(&settings, "address") {
+        let address = net::parse_address(address).context("設定のaddressの形が違う")?;
+        interface
+            .configure(Some(address))
+            .context("アドレスの設定")?;
+        println!("init: アドレスは{}", address.ip);
+    } else {
+        let hostname = hostname.to_owned();
+        thread::spawn(move || {
+            let Err(error) = dhcp::run(interface, mac, &hostname);
+            panic!("DHCP: {error:#}");
+        });
+    }
 
     thread::spawn(move || {
         let mut command = program("/video", VIDEO_USER);

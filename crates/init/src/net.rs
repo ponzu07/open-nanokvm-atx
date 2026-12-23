@@ -23,6 +23,18 @@ pub struct Address {
     pub router: Option<Ipv4Addr>,
 }
 
+/// 「192.0.2.7/24 192.0.2.1」の形を読む。ルーターはなくてもよい。
+pub fn parse_address(text: &str) -> Option<Address> {
+    let mut parts = text.split_whitespace();
+    let (ip, prefix) = parts.next()?.split_once('/')?;
+    let host_bits = 32_u32.checked_sub(prefix.parse().ok()?)?;
+    Some(Address {
+        ip: ip.parse().ok()?,
+        netmask: Ipv4Addr::from(u32::MAX.checked_shl(host_bits)?),
+        router: parts.next().map(str::parse).transpose().ok()?,
+    })
+}
+
 pub struct Interface {
     name: &'static str,
     socket: UdpSocket,
@@ -133,7 +145,7 @@ fn check(result: libc::c_int) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_mac;
+    use super::*;
 
     #[test]
     fn parses_mac_addresses() {
@@ -143,5 +155,29 @@ mod tests {
         );
         assert_eq!(parse_mac("02:00:5e:10:00"), None);
         assert_eq!(parse_mac("02:00:5e:10:00:zz"), None);
+    }
+
+    #[test]
+    fn parses_addresses() {
+        let address = Address {
+            ip: Ipv4Addr::new(192, 0, 2, 7),
+            netmask: Ipv4Addr::new(255, 255, 254, 0),
+            router: Some(Ipv4Addr::new(192, 0, 2, 1)),
+        };
+        assert_eq!(parse_address("192.0.2.7/23 192.0.2.1"), Some(address));
+        let alone = Address {
+            router: None,
+            ..address
+        };
+        assert_eq!(parse_address("192.0.2.7/23 "), Some(alone));
+        for wrong in [
+            "",
+            "192.0.2.7",
+            "192.0.2.7/33",
+            "192.0.2.7/0",
+            "192.0.2.7/23 x",
+        ] {
+            assert_eq!(parse_address(wrong), None, "{wrong}");
+        }
     }
 }
