@@ -257,8 +257,13 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
+		/*
+		 * この基板のPHYは、1000BASE-Tのクロックの送り手(マスター)になると、
+		 * リンクが1秒ほどで切れる。受け手になれば安定する。
+		 */
 		phy1: ethernet-phy@1 {
 			reg = <1>;
+			timing-role = "forced-slave";
 			reset-gpios = <&gpio1 27 GPIO_ACTIVE_LOW>;
 			reset-assert-us = <15000>;
 			reset-deassert-us = <75000>;
