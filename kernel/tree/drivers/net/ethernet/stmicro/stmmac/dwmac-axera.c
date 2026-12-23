@@ -16,7 +16,7 @@
  *                 The MAC samples this at the release of the block reset, so
  *                 it must be written BEFORE the reset -- see the probe.
  *
- * The board wires an external JLSemi JL2101 in RGMII mode, so the on-chip EPHY
+ * The board wires an external RTL8211F in RGMII mode, so the on-chip EPHY
  * is irrelevant here: firmware leaves it held in reset (+0x14 bit 9 set) and
  * shut down (+0x20 bit 0 set), and this driver touches neither. Measured on the
  * running device 2026-09-06; see docs/reference/mainline/ethernet-boot-20260906/.
