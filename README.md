@@ -33,7 +33,6 @@ It asks for a new password (8+ characters), prints the certificate fingerprint a
 
 ## TODO
 
-- [ ] Boot image packing (`build.sh` stops at this last step for now)
 - [ ] Test on hardware
 - [ ] Permanent installation
 - [ ] Relative mouse mode

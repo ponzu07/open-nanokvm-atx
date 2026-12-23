@@ -95,10 +95,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "axgzip"
-version = "0.1.0"
-
-[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -205,6 +201,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "bootimg"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
 ]
 
 [[package]]
