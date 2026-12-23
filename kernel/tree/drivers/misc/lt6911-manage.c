@@ -15,14 +15,12 @@
  */
 
 #include <linux/delay.h>
-#include <linux/devm-helpers.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/sysfs.h>
-#include <linux/workqueue.h>
 
 /*
  * The LT6911UXC presents one 8-bit register window per bank and switches
@@ -71,8 +69,6 @@ struct lt6911_mode {
 
 struct lt6911 {
 	struct i2c_client *client;
-	struct delayed_work work;
-	unsigned int retries;
 	struct mutex lock;	/* protects mode */
 	struct lt6911_mode mode;
 };
@@ -250,7 +246,7 @@ static int lt6911_get_fps(struct lt6911 *lt, u16 *fps)
 	 * overflow u32.
 	 */
 	*fps = (clk * 2000U) / ((u32)htotal * vtotal);
-	return 0;
+	return *fps ? 0 : -EAGAIN;
 }
 
 static int lt6911_get_mode(struct lt6911 *lt, struct lt6911_mode *mode)
@@ -279,40 +275,42 @@ static int lt6911_get_mode(struct lt6911 *lt, struct lt6911_mode *mode)
 	return lt6911_get_fps(lt, &mode->fps);
 }
 
-static void lt6911_work_fn(struct work_struct *work)
-{
-	struct lt6911 *lt = container_of(to_delayed_work(work), struct lt6911,
-					 work);
-	struct lt6911_mode mode = { };
-	int ret;
-
-	ret = lt6911_enable(lt);
-	if (!ret) {
-		ret = lt6911_disable_watchdog(lt) ?: lt6911_get_mode(lt, &mode);
-		lt6911_disable(lt);
-	}
-
-	mutex_lock(&lt->lock);
-	lt->mode = mode;
-	mutex_unlock(&lt->lock);
-
-	/* One pulse per change, so nothing else would repeat a failed read. */
-	if (ret && lt->retries) {
-		lt->retries--;
-		schedule_delayed_work(&lt->work, HZ);
-	}
-}
-
 /*
  * The bridge reports a signal change with one short pulse. It can be over
  * before anything here runs, so the edge counts, not the level.
  */
 static irqreturn_t lt6911_irq(int irq, void *data)
 {
-	struct lt6911 *lt = data;
+	return IRQ_WAKE_THREAD;
+}
 
-	lt->retries = 5;
-	mod_delayed_work(system_wq, &lt->work, 0);
+/* A pulse that comes during this makes it run again afterwards. */
+static irqreturn_t lt6911_thread(int irq, void *data)
+{
+	struct lt6911 *lt = data;
+	struct lt6911_mode mode;
+	int ret, tries;
+
+	/* One pulse per change, so nothing else would repeat a failed read. */
+	for (tries = 6; tries; tries--) {
+		mode = (struct lt6911_mode){ };
+		ret = lt6911_enable(lt);
+		if (!ret) {
+			ret = lt6911_disable_watchdog(lt) ?:
+			      lt6911_get_mode(lt, &mode);
+			lt6911_disable(lt);
+		}
+
+		/* If the chip does not answer, the old mode may still hold. */
+		if (!ret || ret == -EAGAIN || tries == 1) {
+			mutex_lock(&lt->lock);
+			lt->mode = mode;
+			mutex_unlock(&lt->lock);
+		}
+		if (!ret)
+			break;
+		msleep(1000);
+	}
 
 	return IRQ_HANDLED;
 }
@@ -388,12 +386,9 @@ static int lt6911_probe(struct i2c_client *client)
 			break;
 	}
 
-	/* In this order, devm frees the interrupt before the work it queues. */
-	ret = devm_delayed_work_autocancel(dev, &lt->work, lt6911_work_fn);
-	if (ret)
-		return ret;
-	ret = devm_request_irq(dev, gpiod_to_irq(interrupt), lt6911_irq,
-			       IRQF_TRIGGER_FALLING, "lt6911", lt);
+	ret = devm_request_threaded_irq(dev, gpiod_to_irq(interrupt),
+					lt6911_irq, lt6911_thread,
+					IRQF_TRIGGER_FALLING, "lt6911", lt);
 	if (ret)
 		return dev_err_probe(dev, ret, "cannot request IRQ\n");
 
