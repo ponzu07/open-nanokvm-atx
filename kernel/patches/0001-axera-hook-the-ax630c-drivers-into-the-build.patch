@@ -1,0 +1,289 @@
+From: open-nanokvm-atx <noreply@example.invalid>
+Subject: [PATCH 1/2] axera: hook the AX630C drivers into the build
+
+Reference the new files (drivers, device tree) from the existing Kconfig
+files and Makefiles.
+
+The Kconfig entries are from open-nanokvm-pro
+(https://github.com/GoogleBot42/open-nanokvm-pro, commit 6de5a562c048).
+---
+ arch/arm64/boot/dts/Makefile                 |   1 +
+ drivers/clk/Kconfig                          |   1 +
+ drivers/clk/Makefile                         |   1 +
+ drivers/gpio/Kconfig                         |  16 ++++++++++++++++
+ drivers/gpio/Makefile                        |   1 +
+ drivers/media/platform/Kconfig               |   1 +
+ drivers/media/platform/Makefile              |   1 +
+ drivers/misc/Kconfig                         |  20 ++++++++++++++++++++
+ drivers/misc/Makefile                        |   1 +
+ drivers/net/ethernet/stmicro/stmmac/Kconfig  |  10 ++++++++++
+ drivers/net/ethernet/stmicro/stmmac/Makefile |   1 +
+ drivers/pinctrl/Kconfig                      |   1 +
+ drivers/pinctrl/Makefile                     |   1 +
+ drivers/usb/dwc3/Kconfig                     |  14 ++++++++++++++
+ drivers/usb/dwc3/Makefile                    |   1 +
+ drivers/watchdog/Kconfig                     |  18 ++++++++++++++++++
+ drivers/watchdog/Makefile                    |   1 +
+ 17 files changed, 90 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/Makefile b/arch/arm64/boot/dts/Makefile
+--- a/arch/arm64/boot/dts/Makefile
++++ b/arch/arm64/boot/dts/Makefile
+@@ -9,6 +9,7 @@ subdir-y += amlogic
+ subdir-y += apm
+ subdir-y += apple
+ subdir-y += arm
++subdir-y += axera
+ subdir-y += axiado
+ subdir-y += bitmain
+ subdir-y += blaize
+diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
+--- a/drivers/clk/Kconfig
++++ b/drivers/clk/Kconfig
+@@ -513,6 +513,7 @@ config COMMON_CLK_RPMI
+ 
+ source "drivers/clk/actions/Kconfig"
+ source "drivers/clk/analogbits/Kconfig"
++source "drivers/clk/axera/Kconfig"
+ source "drivers/clk/baikal-t1/Kconfig"
+ source "drivers/clk/bcm/Kconfig"
+ source "drivers/clk/hisilicon/Kconfig"
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+--- a/drivers/clk/Makefile
++++ b/drivers/clk/Makefile
+@@ -115,6 +115,7 @@ obj-$(CONFIG_COMMON_CLK_XGENE)		+= clk-x
+ obj-y					+= actions/
+ obj-y					+= analogbits/
+ obj-$(CONFIG_COMMON_CLK_AT91)		+= at91/
++obj-y					+= axera/
+ obj-$(CONFIG_ARCH_ARTPEC)		+= axis/
+ obj-$(CONFIG_ARC_PLAT_AXS10X)		+= axs10x/
+ obj-$(CONFIG_CLK_BAIKAL_T1)		+= baikal-t1/
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -198,6 +198,22 @@ config GPIO_ATH79
+ 	  Select this option to enable GPIO driver for
+ 	  Atheros AR71XX/AR724X/AR913X SoC devices.
+ 
++config GPIO_AX630C
++	bool "Axera AX630C (AX620E) GPIO support"
++	depends on ARM64 || COMPILE_TEST
++	depends on OF
++	select GPIOLIB_IRQCHIP
++	help
++	  GPIO controllers of the Axera AX630C and the rest of the AX620E
++	  family: four blocks of 32 lines that borrow DesignWare register
++	  names but give every line its own 32-bit control word, so GPIO_DWAPB
++	  cannot drive them.
++
++	  Say Y if you are building a kernel for an AX620E-family SoC. There is
++	  no module option: on these boards the HDMI receiver's power rails,
++	  the Ethernet PHY reset and the host's ATX power lines are all GPIO
++	  consumers that probe long before a module could be loaded.
++
+ config GPIO_RASPBERRYPI_EXP
+ 	tristate "Raspberry Pi 3 GPIO Expander"
+ 	default RASPBERRYPI_FIRMWARE
+diff --git a/drivers/gpio/Makefile b/drivers/gpio/Makefile
+--- a/drivers/gpio/Makefile
++++ b/drivers/gpio/Makefile
+@@ -41,6 +41,7 @@ obj-$(CONFIG_GPIO_ARIZONA)		+= gpio-ariz
+ obj-$(CONFIG_GPIO_ASPEED)		+= gpio-aspeed.o
+ obj-$(CONFIG_GPIO_ASPEED_SGPIO)		+= gpio-aspeed-sgpio.o
+ obj-$(CONFIG_GPIO_ATH79)		+= gpio-ath79.o
++obj-$(CONFIG_GPIO_AX630C)		+= gpio-ax630c.o
+ obj-$(CONFIG_GPIO_BCM_KONA)		+= gpio-bcm-kona.o
+ obj-$(CONFIG_GPIO_BCM_XGS_IPROC)	+= gpio-xgs-iproc.o
+ obj-$(CONFIG_GPIO_BD71815)		+= gpio-bd71815.o
+diff --git a/drivers/media/platform/Kconfig b/drivers/media/platform/Kconfig
+--- a/drivers/media/platform/Kconfig
++++ b/drivers/media/platform/Kconfig
+@@ -67,6 +67,7 @@ source "drivers/media/platform/amlogic/K
+ source "drivers/media/platform/amphion/Kconfig"
+ source "drivers/media/platform/aspeed/Kconfig"
+ source "drivers/media/platform/atmel/Kconfig"
++source "drivers/media/platform/axera/Kconfig"
+ source "drivers/media/platform/broadcom/Kconfig"
+ source "drivers/media/platform/cadence/Kconfig"
+ source "drivers/media/platform/chips-media/Kconfig"
+diff --git a/drivers/media/platform/Makefile b/drivers/media/platform/Makefile
+--- a/drivers/media/platform/Makefile
++++ b/drivers/media/platform/Makefile
+@@ -10,6 +10,7 @@ obj-y += amlogic/
+ obj-y += amphion/
+ obj-y += aspeed/
+ obj-y += atmel/
++obj-y += axera/
+ obj-y += broadcom/
+ obj-y += cadence/
+ obj-y += chips-media/
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -456,6 +456,26 @@ config LATTICE_ECP3_CONFIG
+ 
+ 	  If unsure, say N.
+ 
++config LT6911_MANAGE
++	tristate "Lontium LT6911UXC HDMI receiver management"
++	depends on I2C && GPIOLIB && OF
++	depends on PROC_FS
++	help
++	  Management driver for the Lontium LT6911UXC HDMI-to-MIPI bridge as
++	  wired on the Sipeed NanoKVM-Pro: power sequencing for the bridge and
++	  the LT86102UXE loop-out splitter, cable presence, the incoming
++	  video mode and audio sample rate, and EDID and firmware-string
++	  programming through the bridge's SPI flash.
++
++	  It is not a V4L2 subdev. The bridge's video data path is a MIPI
++	  CSI-2 stream that the SoC's own receiver handles; what is left is a
++	  /proc interface that userspace polls for the source's geometry, and
++	  that interface is an ABI here.
++
++	  Say Y if you are building a kernel for a NanoKVM-Pro. Built in
++	  rather than modular means the bridge is powered before anything
++	  tries to capture from it.
++
+ config SRAM
+ 	bool "Generic on-chip SRAM driver"
+ 	depends on HAS_IOMEM
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -46,6 +46,7 @@ obj-$(CONFIG_ALTERA_STAPL)	+=altera-stap
+ obj-$(CONFIG_INTEL_MEI)		+= mei/
+ obj-$(CONFIG_VMWARE_VMCI)	+= vmw_vmci/
+ obj-$(CONFIG_LATTICE_ECP3_CONFIG)	+= lattice-ecp3-config.o
++obj-$(CONFIG_LT6911_MANAGE)	+= lt6911-manage.o
+ obj-$(CONFIG_SRAM)		+= sram.o
+ obj-$(CONFIG_SRAM_EXEC)		+= sram-exec.o
+ obj-$(CONFIG_GENWQE)		+= genwqe/
+diff --git a/drivers/net/ethernet/stmicro/stmmac/Kconfig b/drivers/net/ethernet/stmicro/stmmac/Kconfig
+--- a/drivers/net/ethernet/stmicro/stmmac/Kconfig
++++ b/drivers/net/ethernet/stmicro/stmmac/Kconfig
+@@ -67,6 +67,16 @@ config DWMAC_ANARION
+ 
+ 	  This selects the Anarion SoC glue layer support for the stmmac driver.
+ 
++config DWMAC_AXERA
++	tristate "Axera AX630C dwmac support"
++	depends on OF && HAS_IOMEM
++	select MFD_SYSCON
++	help
++	  Support for the Synopsys DWMAC 4.10a on Axera AX620E-family SoCs
++	  (AX630C). The MAC itself is stock; this glue programs the PHY
++	  interface select, the block reset and the RGMII transmit clock mux,
++	  all of which live in the SoC's flash system syscon.
++
+ config DWMAC_INGENIC
+ 	tristate "Ingenic MAC support"
+ 	default MACH_INGENIC
+diff --git a/drivers/net/ethernet/stmicro/stmmac/Makefile b/drivers/net/ethernet/stmicro/stmmac/Makefile
+--- a/drivers/net/ethernet/stmicro/stmmac/Makefile
++++ b/drivers/net/ethernet/stmicro/stmmac/Makefile
+@@ -14,6 +14,7 @@ stmmac-$(CONFIG_STMMAC_SELFTESTS) += stm
+ # Ordering matters. Generic driver must be last.
+ obj-$(CONFIG_STMMAC_PLATFORM)	+= stmmac-platform.o
+ obj-$(CONFIG_DWMAC_ANARION)	+= dwmac-anarion.o
++obj-$(CONFIG_DWMAC_AXERA)	+= dwmac-axera.o
+ obj-$(CONFIG_DWMAC_INGENIC)	+= dwmac-ingenic.o
+ obj-$(CONFIG_DWMAC_IPQ806X)	+= dwmac-ipq806x.o
+ obj-$(CONFIG_DWMAC_LPC18XX)	+= dwmac-lpc18xx.o
+diff --git a/drivers/pinctrl/Kconfig b/drivers/pinctrl/Kconfig
+--- a/drivers/pinctrl/Kconfig
++++ b/drivers/pinctrl/Kconfig
+@@ -685,6 +685,7 @@ config PINCTRL_RP1
+ 
+ source "drivers/pinctrl/actions/Kconfig"
+ source "drivers/pinctrl/aspeed/Kconfig"
++source "drivers/pinctrl/axera/Kconfig"
+ source "drivers/pinctrl/bcm/Kconfig"
+ source "drivers/pinctrl/berlin/Kconfig"
+ source "drivers/pinctrl/cirrus/Kconfig"
+diff --git a/drivers/pinctrl/Makefile b/drivers/pinctrl/Makefile
+--- a/drivers/pinctrl/Makefile
++++ b/drivers/pinctrl/Makefile
+@@ -66,6 +66,7 @@ obj-$(CONFIG_PINCTRL_ZYNQ)	+= pinctrl-zy
+ 
+ obj-y				+= actions/
+ obj-$(CONFIG_ARCH_ASPEED)	+= aspeed/
++obj-y				+= axera/
+ obj-y				+= bcm/
+ obj-$(CONFIG_PINCTRL_BERLIN)	+= berlin/
+ obj-y				+= cirrus/
+diff --git a/drivers/usb/dwc3/Kconfig b/drivers/usb/dwc3/Kconfig
+--- a/drivers/usb/dwc3/Kconfig
++++ b/drivers/usb/dwc3/Kconfig
+@@ -53,6 +53,20 @@ endchoice
+ 
+ comment "Platform Glue Driver Support"
+ 
++config USB_DWC3_AXERA
++	tristate "Axera AX630C (AX620E) Platform"
++	depends on OF && COMMON_CLK
++	default USB_DWC3
++	select MFD_SYSCON
++	help
++	  Support USB2 functionality on Axera AX620E-family SoCs (AX630C).
++	  The controller is a stock DesignWare USB3 core in a high-speed-only
++	  configuration; this glue drives its three clocks, its two software
++	  resets and the VBUSVALID indication, all of which live in the SoC's
++	  flash system syscon rather than in the core's own register window.
++
++	  Say 'Y' or 'M' if you have one such device.
++
+ config USB_DWC3_OMAP
+ 	tristate "Texas Instruments OMAP5 and similar Platforms"
+ 	depends on ARCH_OMAP2PLUS || COMPILE_TEST
+diff --git a/drivers/usb/dwc3/Makefile b/drivers/usb/dwc3/Makefile
+--- a/drivers/usb/dwc3/Makefile
++++ b/drivers/usb/dwc3/Makefile
+@@ -43,6 +43,7 @@ endif
+ ##
+ 
+ obj-$(CONFIG_USB_DWC3_AM62)		+= dwc3-am62.o
++obj-$(CONFIG_USB_DWC3_AXERA)		+= dwc3-axera.o
+ obj-$(CONFIG_USB_DWC3_OMAP)		+= dwc3-omap.o
+ obj-$(CONFIG_USB_DWC3_EXYNOS)		+= dwc3-exynos.o
+ obj-$(CONFIG_USB_DWC3_PCI)		+= dwc3-pci.o
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -502,6 +502,24 @@ config SAMA5D4_WATCHDOG
+ 	  Its Watchdog Timer Mode Register can be written more than once.
+ 	  This will reboot your system when the timeout is reached.
+ 
++config AX630C_WATCHDOG
++	bool "Axera AX630C (AX620E) watchdog"
++	depends on ARM64 || COMPILE_TEST
++	depends on OF
++	select MFD_SYSCON
++	select WATCHDOG_CORE
++	help
++	  Watchdog driver for the Axera AX630C and the rest of the AX620E
++	  family. The block interrupts on its first expiry and resets the SoC
++	  on the second; its counter clock, gates and resets live in the
++	  peripheral syscon rather than in the block itself.
++
++	  On these SoCs the firmware implements no PSCI SYSTEM_RESET, so this
++	  block is also the last-resort reboot path, and the bootloader arms it
++	  before entering the kernel. Say Y if you are building a kernel for an
++	  AX620E-family SoC: there is no module option, because a kernel that
++	  reaches modprobe later than the bootloader's timeout never gets there.
++
+ config CADENCE_WATCHDOG
+ 	tristate "Cadence Watchdog Timer"
+ 	depends on HAS_IOMEM
+diff --git a/drivers/watchdog/Makefile b/drivers/watchdog/Makefile
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -44,6 +44,7 @@ obj-$(CONFIG_AIROHA_WATCHDOG) += airoha_
+ obj-$(CONFIG_ASM9260_WATCHDOG) += asm9260_wdt.o
+ obj-$(CONFIG_AT91RM9200_WATCHDOG) += at91rm9200_wdt.o
+ obj-$(CONFIG_AT91SAM9X_WATCHDOG) += at91sam9_wdt.o
++obj-$(CONFIG_AX630C_WATCHDOG) += ax630c_wdt.o
+ obj-$(CONFIG_CADENCE_WATCHDOG) += cadence_wdt.o
+ obj-$(CONFIG_OMAP_WATCHDOG) += omap_wdt.o
+ obj-$(CONFIG_TWL4030_WATCHDOG) += twl4030_wdt.o
+-- 

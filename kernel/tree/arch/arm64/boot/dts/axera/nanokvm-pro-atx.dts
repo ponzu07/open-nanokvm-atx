@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+
+/*
+ * Sipeed NanoKVM-Pro ATX。値はopen-nanokvm-proのdts/ax630c-nanokvm-pro.dts
+ * から取った。
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+
+#include "ax630c.dtsi"
+
+/ {
+	model = "Sipeed NanoKVM-Pro ATX";
+	compatible = "sipeed,nanokvm-pro-atx", "axera,ax630c";
+
+	/* eMMCの区画表はコマンドラインのmmcblk0にしかないので、番号を固定する。 */
+	aliases {
+		ethernet0 = &gmac;
+		mmc0 = &emmc;
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* DDRの再学習が書き換えることがあるページ。純正の4.19も予約している。 */
+		ddr-retrain@40000000 {
+			reg = <0x0 0x40000000 0x0 0x1000>;
+			no-map;
+		};
+
+		atf@40040000 {
+			reg = <0x0 0x40040000 0x0 0x40000>;
+			no-map;
+		};
+
+		optee@44200000 {
+			reg = <0x0 0x44200000 0x0 0x2000000>;
+			no-map;
+		};
+
+		/* 純正の4.19のクラッシュログ。純正側の調査に要るので触らない。 */
+		stock-pstore@48000000 {
+			reg = <0x0 0x48000000 0x0 0xd8000>;
+			no-map;
+		};
+
+		/*
+		 * 純正の4.19がftrace用に確保して書き込まない範囲。純正側へ
+		 * 戻ったあとに読めるよう、先頭のヘッダー(0x480d0000)も避ける。
+		 * リセットではキャッシュが書き戻されないため、非キャッシュにする。
+		 */
+		ramoops@480d8000 {
+			compatible = "ramoops";
+			reg = <0x0 0x480d8000 0x0 0x10000>;
+			console-size = <0x10000>;
+			mem-type = <1>;
+		};
+
+		/* 以下は映像用。mem=824Mより上にあり、通常のメモリーには入らない。 */
+		venc_framebuf: venc-framebuf@73800000 {
+			reg = <0x0 0x73800000 0x0 0x6000000>;
+			no-map;
+		};
+
+		capture_pool: capture-pool@79800000 {
+			compatible = "shared-dma-pool";
+			reg = <0x0 0x79800000 0x0 0x6000000>;
+			no-map;
+		};
+
+		venc_cmdbuf: venc-cmdbuf@7f800000 {
+			compatible = "shared-dma-pool";
+			reg = <0x0 0x7f800000 0x0 0x800000>;
+			no-map;
+		};
+	};
+};
+
+/*
+ * drive-strengthはmAではなく、レジスタに書く4bitの値。
+ * VI_D7は電源ボタンの線なので、どのグループにも入れない。
+ */
+&pinctrl {
+	emmc_pins: emmc-pins {
+		emmc-data-cmd {
+			pins = "EMMC_DAT0", "EMMC_DAT1", "EMMC_DAT2",
+			       "EMMC_DAT3", "EMMC_DAT4", "EMMC_DAT5",
+			       "EMMC_DAT6", "EMMC_DAT7", "EMMC_CMD";
+			function = "emmc";
+			drive-strength = <3>;
+			bias-pull-up;
+			input-schmitt-disable;
+		};
+
+		emmc-clk {
+			pins = "EMMC_CLK";
+			function = "emmc";
+			drive-strength = <3>;
+			bias-disable;
+			input-schmitt-disable;
+		};
+
+		emmc-ds {
+			pins = "EMMC_DS";
+			function = "emmc";
+			drive-strength = <3>;
+			bias-pull-down;
+			input-schmitt-disable;
+		};
+	};
+
+	gmac_pins: gmac-pins {
+		gmac-mdio {
+			pins = "RGMII_MDCK", "RGMII_MDIO";
+			function = "rgmii";
+			drive-strength = <15>;
+			bias-disable;
+			input-schmitt-disable;
+		};
+
+		gmac-rgmii {
+			pins = "RGMII_RXD0", "RGMII_RXD1", "RGMII_RXD2",
+			       "RGMII_RXD3", "RGMII_RXDV", "RGMII_RXCLK",
+			       "RGMII_TXD0", "RGMII_TXD1", "RGMII_TXD2",
+			       "RGMII_TXD3", "RGMII_TXEN", "RGMII_TXCLK";
+			function = "rgmii";
+			drive-strength = <15>;
+			bias-disable;
+			input-schmitt-disable;
+		};
+	};
+
+	i2c0_pins: i2c0-pins {
+		i2c0-scl-sda {
+			pins = "I2C0_SCL", "I2C0_SDA";
+			function = "i2c0";
+			drive-strength = <3>;
+			bias-pull-up;
+			input-schmitt-disable;
+		};
+	};
+
+	/* functionを書かない。GPIOとして要求した時点で切り替わる。 */
+	lt6911_int_pins: lt6911-int-pins {
+		lt6911-int {
+			pins = "EPHY_LED0";
+			bias-pull-up;
+			drive-strength = <3>;
+			input-schmitt-disable;
+		};
+	};
+
+	mipi_rx_pins: mipi-rx-pins {
+		mipi-rx-lanes {
+			pins = "CDRX_L0N", "CDRX_L0P", "CDRX_L1N", "CDRX_L1P",
+			       "CDRX_L2N", "CDRX_L2P", "CDRX_L3N", "CDRX_L3P",
+			       "CDRX_L4N", "CDRX_L4P", "CDRX_L5N", "CDRX_L5P";
+			function = "dphy_rx";
+			drive-strength = <0>;
+			bias-disable;
+			input-schmitt-disable;
+		};
+	};
+
+	uart0_pins: uart0-pins {
+		uart0-txd-rxd {
+			pins = "UART0_TXD", "UART0_RXD";
+			function = "uart0";
+			drive-strength = <3>;
+			bias-pull-up;
+			input-schmitt-disable;
+		};
+	};
+};
+
+/*
+ * atx-powerとatx-resetはボタン、atx-hdd-ledとatx-power-ledはPCのLED。
+ * LEDは点灯中に0が読める。gpio2の10から19の端子はD-PHYの送信側と共用で、
+ * 純正のU-Bootが送信側を止めていることに頼る。
+ */
+&gpio0 {
+	gpio-line-names = "", "", "", "", "", "", "", "atx-power";
+	/* 使わない線は、serverにも触らせない。 */
+	gpio-reserved-ranges = <0 5>, <8 13>, <22 10>;
+};
+
+&gpio1 {
+	gpio-line-names = "", "", "", "atx-reset";
+	gpio-reserved-ranges = <0 3>, <4 23>, <29 3>;
+};
+
+&gpio2 {
+	gpio-line-names =
+		"", "", "", "", "", "", "", "",
+		"", "", "atx-hdd-led", "atx-power-led";
+	gpio-reserved-ranges = <0 10>, <12 5>, <20 12>;
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pins>;
+};
+
+/*
+ * このカードはHS400ES(200MHz)まで使えるが、値の元になった移植がLinuxで
+ * 確かめたのはHS200の50MHzまで。
+ */
+&emmc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&emmc_pins>;
+	bus-width = <8>;
+	max-frequency = <50000000>;
+	non-removable;
+	no-sd;
+	no-sdio;
+	disable-wp;
+	cap-mmc-highspeed;
+	fixed-emmc-driver-type = <4>;
+	cdns,phy-input-delay-sd-highspeed = <2>;
+	cdns,phy-input-delay-legacy = <4>;
+	cdns,phy-input-delay-sd-uhs-sdr12 = <1>;
+	cdns,phy-input-delay-sd-uhs-sdr25 = <2>;
+	cdns,phy-input-delay-sd-uhs-sdr50 = <1>;
+	cdns,phy-input-delay-sd-uhs-ddr50 = <2>;
+	cdns,phy-input-delay-mmc-highspeed = <2>;
+	cdns,phy-input-delay-mmc-ddr = <2>;
+	cdns,phy-dll-delay-sdclk = <45>;
+	cdns,phy-dll-delay-sdclk-hsmmc = <31>;
+	cdns,phy-dll-delay-strobe = <18>;
+};
+
+/*
+ * rgmii-id以外にすると、ドライバーがPHYの遅延を切る。リンクは上がるのに
+ * 1フレームも通らなくなる。
+ */
+&gmac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac_pins>;
+	phy-mode = "rgmii-id";
+	phy-handle = <&phy1>;
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		phy1: ethernet-phy@1 {
+			reg = <1>;
+			reset-gpios = <&gpio1 27 GPIO_ACTIVE_LOW>;
+			reset-assert-us = <15000>;
+			reset-deassert-us = <75000>;
+		};
+	};
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	clock-frequency = <400000>;
+	i2c-sda-hold-time-ns = <500>;
+
+	hdmi-receiver@2b {
+		compatible = "lontium,lt6911uxc";
+		reg = <0x2b>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lt6911_int_pins>;
+		interrupt-gpios = <&gpio1 28 GPIO_ACTIVE_LOW>;
+		power-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+		hdmi-power-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		loopout-gpios = <&gpio0 21 GPIO_ACTIVE_LOW>,
+				<&gpio2 17 GPIO_ACTIVE_LOW>;
+		hdmi-rx-detect-gpios = <&gpio2 18 GPIO_ACTIVE_LOW>;
+		hdmi-tx-detect-gpios = <&gpio2 19 GPIO_ACTIVE_LOW>;
+
+		port {
+			lt6911_out: endpoint {
+				remote-endpoint = <&csi2_in>;
+				clock-lanes = <2>;
+				data-lanes = <0 1 3 4>;
+			};
+		};
+	};
+};
+
+&mipi_rx {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mipi_rx_pins>;
+};
+
+/* 番号は基板の配線順。0から順に並べると、同期は取れるが画素が届かない。 */
+&csi2_port0 {
+	csi2_in: endpoint {
+		remote-endpoint = <&lt6911_out>;
+		clock-lanes = <2>;
+		data-lanes = <0 1 3 4>;
+	};
+};
+
+&vin {
+	memory-region = <&capture_pool>;
+};
+
+&venc {
+	memory-region = <&venc_cmdbuf>, <&venc_framebuf>;
+	memory-region-names = "cmdbuf", "framebuf";
+};

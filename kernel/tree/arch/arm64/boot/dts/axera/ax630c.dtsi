@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Axera AX630C。値はopen-nanokvm-proのdts/ax630c.dtsiから取った。
+ */
+
+#include <dt-bindings/clock/ax630c-clock.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/reset/ax630c-reset.h>
+
+/ {
+	compatible = "axera,ax630c";
+	interrupt-parent = <&gic>;
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0x0>;
+			enable-method = "psci";
+			next-level-cache = <&l2>;
+		};
+
+		cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0x1>;
+			enable-method = "psci";
+			next-level-cache = <&l2>;
+		};
+
+		l2: l2-cache {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	/*
+	 * TF-AのPSCIには再起動がないので、チップのリセットビットを直接立てる。
+	 * maskがないと、同じ語にあるウォッチドッグのリセット許可まで消える。
+	 */
+	reboot {
+		compatible = "syscon-reboot";
+		regmap = <&common_clk>;
+		offset = <0xa8>;
+		mask = <0x1>;
+		value = <0x1>;
+	};
+
+	/* 純正のデバイスツリーと同じ指定。arm64でもarmv8-timerと同じに扱われる。 */
+	timer {
+		compatible = "arm,armv7-timer";
+		arm,cpu-registers-not-fw-configured;
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>;
+		clock-frequency = <24000000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		gic: interrupt-controller@1851000 {
+			compatible = "arm,gic-400";
+			reg = <0x0 0x1851000 0x0 0x1000>,
+			      <0x0 0x1852000 0x0 0x2000>,
+			      <0x0 0x1854000 0x0 0x2000>,
+			      <0x0 0x1856000 0x0 0x2000>;
+			interrupt-controller;
+			#interrupt-cells = <3>;
+		};
+
+		cpu_clk: clock-controller@1900000 {
+			compatible = "axera,ax630c-cpu-clk", "syscon";
+			reg = <0x0 0x1900000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		/*
+		 * resetsを書かないのは、sdhci-cadenceがカードのリセット線として
+		 * 使ってしまうため。コントローラーのリセットは起動時に解除済み。
+		 */
+		emmc: mmc@1b40000 {
+			compatible = "axera,ax630c-sd4hc", "cdns,sd4hc";
+			reg = <0x0 0x1b40000 0x0 0x10000>;
+			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cpu_clk AX630C_CLK_EMMC_CARD_EB>;
+		};
+
+		pllc_clk: clock-controller@2210000 {
+			compatible = "axera,ax630c-pllc-clk", "syscon";
+			reg = <0x0 0x2210000 0x0 0x10000>;
+			#clock-cells = <1>;
+		};
+
+		pinctrl: pinctrl@2300000 {
+			compatible = "axera,ax630c-pinctrl";
+			reg = <0x0 0x2300000 0x0 0xb000>,
+			      <0x0 0x104f0000 0x0 0x3000>;
+		};
+
+		common_clk: clock-controller@2340000 {
+			compatible = "axera,ax630c-common-clk", "syscon";
+			reg = <0x0 0x2340000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		vin: video-capture@2400000 {
+			compatible = "axera,ax630c-vin";
+			reg = <0x0 0x2400000 0x0 0x100000>;
+			interrupts = <GIC_SPI 27 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&common_clk AX630C_CLK_VI_EB>,
+				 <&common_clk AX630C_CLK_ISP_MM_EB>;
+			clock-names = "vi", "isp_mm";
+			axera,isp-syscon = <&isp_syscon>;
+
+			port {
+				vin_in: endpoint {
+					remote-endpoint = <&csi2_out>;
+				};
+			};
+		};
+
+		isp_syscon: syscon@2500000 {
+			compatible = "axera,ax630c-isp-syscon", "syscon";
+			reg = <0x0 0x2500000 0x0 0x10000>;
+		};
+
+		mipi_rx: csi2-rx@2600000 {
+			compatible = "axera,ax630c-csi2-rx";
+			reg = <0x0 0x2600000 0x0 0x4000>,
+			      <0x0 0x23f0000 0x0 0x1000>;
+			reg-names = "csi", "dphy";
+			interrupts = <GIC_SPI 31 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 33 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "csictrl0", "csictrl1";
+			clocks = <&common_clk AX630C_CLK_DPHYRX_TLB_EB>;
+			clock-names = "dphyrx_tlb";
+			resets = <&common_clk AX630C_RST_COMM_DPHYRX_TLB>;
+			reset-names = "dphyrx_tlb";
+			axera,isp-syscon = <&isp_syscon>;
+			axera,common-syscon = <&common_clk>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				csi2_port0: port@0 {
+					reg = <0>;
+				};
+
+				port@1 {
+					reg = <1>;
+
+					csi2_out: endpoint {
+						remote-endpoint = <&vin_in>;
+					};
+				};
+			};
+		};
+
+		/* リセット直後の208MHzのままだと、4Kの符号化が24fpsで頭打ちになる。 */
+		venc: video-encoder@4010000 {
+			compatible = "axera,ax630c-vc8000e";
+			reg = <0x0 0x4010000 0x0 0x10000>;
+			interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&vpu_clk AX630C_CLK_VENC_EB>;
+			assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
+			assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+			resets = <&vpu_clk AX630C_RST_VPU_VENC>;
+		};
+
+		vpu_clk: clock-controller@4030000 {
+			compatible = "axera,ax630c-vpu-clk", "syscon";
+			reg = <0x0 0x4030000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		mm_clk: clock-controller@4430000 {
+			compatible = "axera,ax630c-mm-clk", "syscon";
+			reg = <0x0 0x4430000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		dispc_clk: clock-controller@4600000 {
+			compatible = "axera,ax630c-dispc-clk", "syscon";
+			reg = <0x0 0x4600000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		gpio0: gpio@4800000 {
+			compatible = "axera,ax630c-gpio";
+			reg = <0x0 0x4800000 0x0 0x400>;
+			interrupts = <GIC_SPI 114 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_GPIO0_EB>,
+				 <&periph_clk AX630C_PCLK_GPIO0_EB>;
+			clock-names = "gpio", "apb";
+			resets = <&periph_clk AX630C_RST_PERIPH_AX_GPIO0_GPIO_PRST>,
+				 <&periph_clk AX630C_RST_PERIPH_AX_GPIO0_GPIO>;
+			reset-names = "apb", "gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinctrl 0 0 11>, <&pinctrl 11 79 4>,
+				      <&pinctrl 15 87 4>, <&pinctrl 19 62 1>,
+				      <&pinctrl 20 60 1>, <&pinctrl 21 92 3>,
+				      <&pinctrl 24 11 8>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		gpio1: gpio@4801000 {
+			compatible = "axera,ax630c-gpio";
+			reg = <0x0 0x4801000 0x0 0x400>;
+			interrupts = <GIC_SPI 115 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_GPIO1_EB>,
+				 <&periph_clk AX630C_PCLK_GPIO1_EB>;
+			clock-names = "gpio", "apb";
+			resets = <&periph_clk AX630C_RST_PERIPH_AX_GPIO1_GPIO_PRST>,
+				 <&periph_clk AX630C_RST_PERIPH_AX_GPIO1_GPIO>;
+			reset-names = "apb", "gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinctrl 0 19 4>, <&pinctrl 4 95 4>,
+				      <&pinctrl 8 23 4>, <&pinctrl 12 33 12>,
+				      <&pinctrl 24 27 6>, <&pinctrl 30 63 2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		wdt0: watchdog@4840000 {
+			compatible = "axera,ax630c-wdt";
+			reg = <0x0 0x4840000 0x0 0x400>;
+			interrupts = <GIC_SPI 149 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_WDT0_EB>,
+				 <&periph_clk AX630C_PCLK_WDT0_EB>;
+			clock-names = "wdt", "apb";
+			assigned-clocks = <&periph_clk AX630C_CLK_WDT0_SEL>;
+			assigned-clock-parents = <&common_clk AX630C_CPLL_24M>;
+			resets = <&periph_clk AX630C_RST_PERIPH_WDT0_ARST>,
+				 <&periph_clk AX630C_RST_PERIPH_WDT0_PRST>;
+			reset-names = "wdt", "apb";
+		};
+
+		i2c0: i2c@4850000 {
+			compatible = "snps,designware-i2c";
+			reg = <0x0 0x4850000 0x0 0x400>;
+			interrupts = <GIC_SPI 135 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_I2C_MST0_EB>,
+				 <&periph_clk AX630C_PCLK_I2C_MST0_EB>;
+			clock-names = "ref", "pclk";
+			resets = <&periph_clk AX630C_RST_PERIPH_I2C0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		periph_clk: clock-controller@4870000 {
+			compatible = "axera,ax630c-periph-clk", "syscon";
+			reg = <0x0 0x4870000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		uart0: serial@4880000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x0 0x4880000 0x0 0x400>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clock-frequency = <208000000>;
+			interrupts = <GIC_SPI 118 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		gpio2: gpio@6000000 {
+			compatible = "axera,ax630c-gpio";
+			reg = <0x0 0x6000000 0x0 0x400>;
+			interrupts = <GIC_SPI 116 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_GPIO2_EB>,
+				 <&periph_clk AX630C_PCLK_GPIO2_EB>;
+			clock-names = "gpio", "apb";
+			resets = <&periph_clk AX630C_RST_PERIPH_AX_GPIO2_GPIO_PRST>,
+				 <&periph_clk AX630C_RST_PERIPH_AX_GPIO2_GPIO>;
+			reset-names = "apb", "gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinctrl 0 65 4>, <&pinctrl 4 45 6>,
+				      <&pinctrl 10 69 10>, <&pinctrl 20 56 1>,
+				      <&pinctrl 21 54 1>, <&pinctrl 22 55 1>,
+				      <&pinctrl 23 52 1>, <&pinctrl 24 51 1>,
+				      <&pinctrl 25 53 1>, <&pinctrl 26 57 3>,
+				      <&pinctrl 29 61 1>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		gpio3: gpio@6001000 {
+			compatible = "axera,ax630c-gpio";
+			reg = <0x0 0x6001000 0x0 0x400>;
+			interrupts = <GIC_SPI 117 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_GPIO3_EB>,
+				 <&periph_clk AX630C_PCLK_GPIO3_EB>;
+			clock-names = "gpio", "apb";
+			resets = <&periph_clk AX630C_RST_PERIPH_AX_GPIO3_GPIO_PRST>,
+				 <&periph_clk AX630C_RST_PERIPH_AX_GPIO3_GPIO>;
+			reset-names = "apb", "gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinctrl 1 84 3>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		/* リセット直後の24MHzのままだとDMAが間に合わず、PCに認識されない。 */
+		usb: usb@8000000 {
+			compatible = "axera,ax630c-dwc3";
+			#address-cells = <2>;
+			#size-cells = <2>;
+			ranges = <0x0 0x8000000 0x0 0x8000000 0x0 0x100000>;
+			clocks = <&flash_clk AX630C_BUS_CLK_USB_EB>,
+				 <&flash_clk AX630C_USB_REF_ALT_CLK_EB>;
+			clock-names = "bus", "ref_alt";
+			assigned-clocks = <&flash_clk AX630C_CLK_FLASH_GLB_SEL>;
+			assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+			resets = <&flash_clk AX630C_RST_FLASH_USB2_PHY>,
+				 <&flash_clk AX630C_RST_FLASH_USB2_VCC>;
+			reset-names = "phy", "vcc";
+			axera,flash-syscon = <&flash_clk>;
+
+			usb@8000000 {
+				compatible = "snps,dwc3";
+				reg = <0x0 0x8000000 0x0 0x100000>;
+				interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>;
+				clocks = <&flash_clk AX630C_CLK_USB_REF_EB>;
+				clock-names = "ref";
+				dr_mode = "peripheral";
+				phy_type = "utmi";
+				maximum-speed = "high-speed";
+				snps,dis-u2-freeclk-exists-quirk;
+			};
+		};
+
+		flash_clk: clock-controller@10030000 {
+			compatible = "axera,ax630c-flash-clk", "syscon";
+			reg = <0x0 0x10030000 0x0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		gmac: ethernet@104c0000 {
+			compatible = "axera,ax630c-dwmac", "snps,dwmac-4.10a";
+			reg = <0x0 0x104c0000 0x0 0x10000>;
+			interrupts = <GIC_SPI 80 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "macirq";
+			clocks = <&flash_clk AX630C_ACLK_EMAC_EB>,
+				 <&flash_clk AX630C_CLK_EMAC_PTP_REF_EB>,
+				 <&flash_clk AX630C_CLK_EMAC_RGMII_TX_EB>,
+				 <&flash_clk AX630C_EPHY_CLK_EB>;
+			clock-names = "stmmaceth", "ptp_ref", "tx", "ephy";
+			axera,flash-syscon = <&flash_clk>;
+			rx-fifo-depth = <32768>;
+			tx-fifo-depth = <16384>;
+			snps,tso;
+		};
+	};
+};

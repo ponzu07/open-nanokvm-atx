@@ -1,0 +1,10 @@
+# カーネルに埋め込み、起動時にRAMへ展開するファイル。書式はusr/gen_init_cpio.cにある
+dir /dev 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+nod /dev/null 0666 0 0 c 1 3
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /run 0755 0 0
+file /init ../aarch64-unknown-linux-gnu/release/init 0755 0 0
+file /server ../aarch64-unknown-linux-gnu/release/server 0755 0 0
+file /video ../aarch64-unknown-linux-gnu/release/video 0755 0 0
