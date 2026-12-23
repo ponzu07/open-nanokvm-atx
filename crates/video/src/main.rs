@@ -100,18 +100,10 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
         .collect::<io::Result<Vec<_>>>()?;
     capture.start()?;
 
-    let mut checked = Instant::now();
+    let mut checked = None::<Instant>;
     let mut packet = Vec::new();
-    server.send_status(&mode.to_string())?;
     loop {
         let _ = progress.send(());
-        if checked.elapsed() > Duration::from_secs(1) {
-            checked = Instant::now();
-            if Mode::read().is_none_or(|now| !now.is_same(mode)) {
-                return Ok(());
-            }
-            server.send_status(&mode.to_string())?;
-        }
         server.read_commands();
         if server.rate != rate {
             rate = server.rate;
@@ -131,6 +123,14 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
         capture.give_back(index)?;
         packet[4] = if key { packet::KEY } else { packet::DELTA };
         server.send(&mut packet)?;
+
+        if checked.is_none_or(|time| time.elapsed() > Duration::from_secs(1)) {
+            checked = Some(Instant::now());
+            if Mode::read().is_none_or(|now| !now.is_same(mode)) {
+                return Ok(());
+            }
+            server.send_status(&mode.to_string())?;
+        }
     }
 }
 
