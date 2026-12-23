@@ -26,6 +26,7 @@ use anyhow::{Context, Result, bail};
 use common::{EXIT_REBOOT, SETTINGS_HEADER, setting};
 use rustix::{
     mount::{MountFlags, mount},
+    rand::{GetRandomFlags, getrandom},
     stdio::{dup2_stderr, dup2_stdout},
     system::{RebootCommand, reboot},
     thread::set_no_new_privs,
@@ -61,6 +62,10 @@ fn restart() -> ! {
 /// サーバーが再起動を頼んだら戻る。
 fn run() -> Result<()> {
     mount_filesystems()?;
+
+    // カーネルは、待つ相手がいる間だけ乱数の種を急いで集める。
+    // サーバーの暗号ライブラリーは待たずに何度も調べ直すので、ここで待っておく
+    thread::spawn(|| getrandom(&mut [0; 1], GetRandomFlags::empty()));
 
     // 標準出力をカーネルのログにつなぐ。シリアルと、再起動後も残るメモリーに出る
     fs::write("/proc/sys/kernel/printk_devkmsg", "on\n")?;
