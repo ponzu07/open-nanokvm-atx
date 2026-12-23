@@ -14,7 +14,7 @@ The Kconfig entries are from open-nanokvm-pro
  drivers/gpio/Makefile                        |   1 +
  drivers/media/platform/Kconfig               |   1 +
  drivers/media/platform/Makefile              |   1 +
- drivers/misc/Kconfig                         |  20 ++++++++++++++++++++
+ drivers/misc/Kconfig                         |   8 ++++++++
  drivers/misc/Makefile                        |   1 +
  drivers/net/ethernet/stmicro/stmmac/Kconfig  |  10 ++++++++++
  drivers/net/ethernet/stmicro/stmmac/Makefile |   1 +
@@ -24,7 +24,7 @@ The Kconfig entries are from open-nanokvm-pro
  drivers/usb/dwc3/Makefile                    |   1 +
  drivers/watchdog/Kconfig                     |  18 ++++++++++++++++++
  drivers/watchdog/Makefile                    |   1 +
- 17 files changed, 90 insertions(+)
+ 17 files changed, 78 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/Makefile b/arch/arm64/boot/dts/Makefile
 --- a/arch/arm64/boot/dts/Makefile

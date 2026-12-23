@@ -21,8 +21,8 @@ pub struct Frame {
 /// 用途の分からない領域は、アドレスを書くレジスターの番号で呼ぶ。2つある領域はフレームごとに
 /// 入れ替え、片方に書きながら、もう片方にある前のフレームを参照する。
 pub struct Layout {
-    pub width: u32,
-    pub height: u32,
+    width: u32,
+    height: u32,
     /// 入力の1行の画素数
     stride: u32,
     /// マクロブロック(MB、16x16画素)で数えた大きさ

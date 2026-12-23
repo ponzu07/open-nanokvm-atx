@@ -109,7 +109,7 @@ pub struct Device {
     results_bus: u64,
     output: Mapping,
     memory_bus: u32,
-    pub layout: Layout,
+    layout: Layout,
 }
 
 impl Device {

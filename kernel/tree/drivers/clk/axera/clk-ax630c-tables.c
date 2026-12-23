@@ -31,8 +31,9 @@
  *    no consumer bindings rather than a description of the hardware. Nothing
  *    on this SoC is marked CLK_IS_CRITICAL in the vendor table; here only the
  *    clocks that are known to have to keep running are (the eMMC, SD and pinmux
- *    bus clocks, the boot watchdog's gates), each with its reason, rather
- *    than blanket-exempting everything from clk_disable_unused().
+ *    bus clocks, the boot watchdog's gates, the D-PHY transmitter's registers),
+ *    each with its reason, rather than blanket-exempting everything from
+ *    clk_disable_unused().
  *
  *  - The parent arrays the vendor duplicates (TOP6 twelve times, VPU6 three,
  *    MCLK13 six) are defined once and shared. The members were byte-identical
