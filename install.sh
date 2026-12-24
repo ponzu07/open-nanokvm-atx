@@ -19,6 +19,8 @@ kernel=14
 layout='mmcblk0:768K(spl),512K(ddrinit),256K(atf),256K(atf_b),1536K(uboot),1536K(uboot_b),1M(env),6M(logo),6M(logo_b),1M(optee),1M(optee_b),1M(dtb),1M(dtb_b),64M(kernel),64M(kernel_b),'
 A=0
 B=1
+# 再起動を待っている間だけある
+waiting=/run/open-nanokvm-atx
 
 fail() {
     echo "$1" >&2
@@ -34,8 +36,9 @@ installed() {
     [[ $(settings) = 'open-nanokvm-atx 1'* ]]
 }
 
-# 書いてよい本体かを確かめ、純正のシステムが動いている側を調べる
+# 書いてよい本体かを確かめ、純正のシステムがある側を調べる
 check() {
+    [[ ! -e $waiting ]] || fail '再起動を待っている。再起動してからやり直す'
     grep -q ATX /proc/lt6911_info/version 2>/dev/null || fail 'NanoKVM-Pro ATXの純正のシステムではない'
     grep -qF "$layout" /proc/cmdline || fail '区画の並びが違う'
     case $(($(devmem 0x02390024) & 0xc)) in
@@ -110,6 +113,7 @@ start() {
     echo '再起動する。1分ほどしたら、今と同じアドレスをhttpsで開き、15分以内にログインする'
     settings | openssl x509 -noout -fingerprint -sha256
     devmem 0x480d8000 32 0 # 前回のログを消す
+    touch "$waiting"
     next "$1"
     reboot
 }
@@ -138,6 +142,7 @@ install() {
         cmp -s -n 1 -i $((576 * 1024)):0 $partition$((dtb + B)) <(printf '\1') ||
             fail 'tryで起動したあと、誰もログインしていない'
         copy_stock
+        next $B # この先で止まってもやり直せるように、純正の側が変わったことを残す
     fi
     write_new $A
     start $A
