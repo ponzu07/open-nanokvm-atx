@@ -27,6 +27,7 @@ async function start() {
     startAfter(1000);
     return;
   }
+  if (document.hidden) return; // 返事を待つ間に隠れた
   $('login').hidden = session.ok;
   $('main').hidden = !session.ok;
   if (!session.ok) {
@@ -92,7 +93,7 @@ let problem = window.VideoDecoder ? '' : 'this browser has no WebCodecs'; // 再
 
 function decode(data, key) {
   if (!window.VideoDecoder) return;
-  const late = decoder?.decodeQueueSize > 10;
+  const late = decoder?.decodeQueueSize > 30;
   if (key) {
     if (late) decoder.close(); // 溜まった分を捨てて、ここから始める
     // SPSの先頭3バイトがプロファイルとレベルを表す
