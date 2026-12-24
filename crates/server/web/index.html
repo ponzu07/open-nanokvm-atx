@@ -18,6 +18,7 @@
     <span id="status"></span>
     <span id="power" class="led" title="Power"></span>
     <span id="disk" class="led" title="Disk"></span>
+    <button id="sound">Sound</button>
     <button id="text">Text</button>
     <button id="keys">Keys</button>
     <button id="full" title="Full screen">Full</button>
@@ -30,6 +31,9 @@
 </main>
 
 <dialog id="menu">
+  <button id="mount">Mount disk image</button>
+  <input id="image" type="file" hidden>
+  <button id="capture">Capture mouse (Esc to release)</button>
   <button id="press">Press power button</button>
   <button id="hold">Force power off</button>
   <button id="reset">Reset PC</button>

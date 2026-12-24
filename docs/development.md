@@ -26,7 +26,7 @@ cargo test --workspace
 
 ## サーバーを手元で動かす
 
-画面の変更は、本体がなくても確かめられる。映像は出ない。
+画面の変更は、本体がなくても確かめられる。映像と音声は出ない。
 
 ```sh
 mkdir -p target/root/run target/root/dev
@@ -34,7 +34,7 @@ echo 'testtest' | cargo run -p setup -- localhost 02:00:00:00:00:01 127.0.0.1 >t
 ROOT=target/root LISTEN=127.0.0.1:8443 cargo run -p server
 ```
 
-`https://localhost:8443/`を開く。キーとマウスの操作は`target/root/dev/`の`hidg0`と`hidg1`を作っておくと、そこに書かれる。
+`https://localhost:8443/`を開く。`target/root/dev/`に`hidg0`(キー)、`hidg1`と`hidg2`(マウスの絶対位置と相対移動)を作っておくと、操作がそこに書かれる。
 
 ## カーネル
 

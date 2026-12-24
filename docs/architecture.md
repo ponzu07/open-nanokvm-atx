@@ -9,15 +9,18 @@ description: 部品の役割と、データの流れと、そう作った理由
 | 部品 | 役割 |
 |---|---|
 | [kernel](../kernel) | Linux 6.18 LTSに足すドライバーと設定 |
-| [init](../crates/init) | PID 1。基板の準備、IPアドレスの設定、videoとserverの見張り |
+| [init](../crates/init) | PID 1。基板の準備、IPアドレスの設定、USBドライブのつなぎ替え、下の3つの見張り |
 | [video](../crates/video) | HDMIの取り込みとH.264への圧縮。エンコーダーの制御は[vc8000e](../crates/vc8000e) |
+| [audio](../crates/audio) | HDMIの音声の取り込み |
 | [server](../crates/server) | HTTPS、ログイン、画面、キーボードとマウス、電源ボタン |
 | [setup](../crates/setup) | 導入時に純正のシステムの上で動き、鍵と設定を作る |
 | [bootimg](../crates/bootimg) | カーネルを純正のU-Bootが読める形にする |
 
 ```
 HDMI -> /dev/video0 -> video -> /run/video -> server -> WebSocket -> ブラウザー
-PC   <- /dev/hidg0,1 <---------------------- server <- WebSocket <- ブラウザー
+HDMI -> ALSA --------> audio -> /run/audio -> server -> WebSocket -> ブラウザー
+PC   <- /dev/hidg0-2 <----------------------- server <- WebSocket <- ブラウザー
+PC   <- USBドライブ <- /dev/nbd0 <----------- server <- WebSocket <- ブラウザーが開いたファイル
 ```
 
 プログラムの間の取り決めは[common](../crates/common/src/lib.rs)にある。
@@ -29,5 +32,7 @@ PC   <- /dev/hidg0,1 <---------------------- server <- WebSocket <- ブラウザ
 - **videoをserverから分け、別のユーザーで動かす。** エンコーダーは物理アドレスをそのまま受け取るので、操作できるプログラムはメモリー全体を読み書きできてしまう。ブラウザーから届くデータを扱うserverには触らせない。
 - **WebRTCを使わず、H.264をWebSocketで送りWebCodecsで再生する。** サーバーの部品が大きく減る。WebCodecsはHTTPSのページでしか使えない。
 - **見る人がいる間だけ取り込む。** 遅れた相手がいればビットレートを半分にし、いなければ少しずつ上げる。
-- **USBはfull-speedに固定する。** この基板はhigh-speedだと通信エラーが出ることがある。キーボードとマウスには足りる。
+- **音声は圧縮しない。** 1.5Mbpsで、映像よりずっと小さい。
+- **ディスクイメージを本体に置かない。** PCが読みに来た所だけを、ブラウザーがファイルから送る。イメージの大きさに制限がなく、eMMCにも書かない。ページを閉じるとドライブは外れる。
+- **USBはfull-speedに固定する。** この基板はhigh-speedだと通信エラーが出ることがある。ドライブは1MB/sほどになる。
 - **HDMI分配チップのファームウェアは扱わない。** [別のリポジトリ](https://github.com/ponzu07/nanokvm-pro-lt86102-firmware)で管理し、純正のシステムから書き込む。

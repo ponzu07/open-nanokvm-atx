@@ -1,0 +1,149 @@
+From: open-nanokvm-pro <noreply@example.invalid>
+Subject: [PATCH] ASoC: dwc: add what the Axera AX630C needs
+
+Three optional device tree properties:
+
+- "snps,rx-channel": the HDMI audio arrives on RX channel 1, and the driver
+  assumes channel 0.
+- "snps,syscon" = <phandle offset mask value>: one write into a system
+  controller that routes the pins to this block.
+- "apb" and "mclk" clocks: as an I2S slave the driver takes no clock, so the
+  kernel would turn off the one behind the registers.
+
+[from open-nanokvm-pro, commit 6de5a562c048, rebased to 6.18, comments
+shortened]
+---
+ sound/soc/dwc/dwc-i2s.c | 53 ++++++++++++++++++++++++++++++++++-------
+ sound/soc/dwc/local.h   |  5 ++++
+ 2 files changed, 50 insertions(+), 8 deletions(-)
+
+diff --git a/sound/soc/dwc/dwc-i2s.c b/sound/soc/dwc/dwc-i2s.c
+--- a/sound/soc/dwc/dwc-i2s.c
++++ b/sound/soc/dwc/dwc-i2s.c
+@@ -22,6 +22,7 @@
+ #include <linux/slab.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/property.h>
++#include <linux/regmap.h>
+ #include <sound/designware_i2s.h>
+ #include <sound/pcm.h>
+ #include <sound/pcm_params.h>
+@@ -76,7 +77,7 @@
+ 			i2s_write_reg(dev->i2s_base, IMR(i), irq | 0x30);
+ 		}
+ 	} else {
+-		for (i = 0; i < (chan_nr / 2); i++) {
++		for (i = dev->rx_ch; i < dev->rx_ch + (chan_nr / 2); i++) {
+ 			irq = i2s_read_reg(dev->i2s_base, IMR(i));
+ 			i2s_write_reg(dev->i2s_base, IMR(i), irq | 0x03);
+ 		}
+@@ -94,7 +95,7 @@
+ 			i2s_write_reg(dev->i2s_base, IMR(i), irq & ~0x30);
+ 		}
+ 	} else {
+-		for (i = 0; i < (chan_nr / 2); i++) {
++		for (i = dev->rx_ch; i < dev->rx_ch + (chan_nr / 2); i++) {
+ 			irq = i2s_read_reg(dev->i2s_base, IMR(i));
+ 			i2s_write_reg(dev->i2s_base, IMR(i), irq & ~0x03);
+ 		}
+@@ -128,7 +129,7 @@
+ 		 * Data available. Retrieve samples from FIFO
+ 		 * NOTE: Only two channels supported
+ 		 */
+-		if ((isr[i] & ISR_RXDA) && (i == 0) && dev->use_pio) {
++		if ((isr[i] & ISR_RXDA) && (i == dev->rx_ch) && dev->use_pio) {
+ 			dw_pcm_pop_rx(dev);
+ 			irq_valid = true;
+ 		}
+@@ -261,11 +262,13 @@
+ 			i2s_write_reg(dev->i2s_base, TER(ch_reg), TER_TXCHEN |
+ 				      dev->tdm_mask << TER_TXSLOT_SHIFT);
+ 		} else {
+-			i2s_write_reg(dev->i2s_base, RCR(ch_reg),
++			u32 rx = ch_reg + dev->rx_ch;
++
++			i2s_write_reg(dev->i2s_base, RCR(rx),
+ 				      dev->xfer_resolution);
+-			i2s_write_reg(dev->i2s_base, RFCR(ch_reg),
++			i2s_write_reg(dev->i2s_base, RFCR(rx),
+ 				      dev->fifo_th - 1);
+-			i2s_write_reg(dev->i2s_base, RER(ch_reg), RER_RXCHEN |
++			i2s_write_reg(dev->i2s_base, RER(rx), RER_RXCHEN |
+ 				      dev->tdm_mask << RER_RXSLOT_SHIFT);
+ 		}
+ 
+@@ -943,6 +946,40 @@
+ 
+ 	dev->dev = &pdev->dev;
+ 	dev->is_jh7110 = false;
++
++	/* All optional. Without them nothing changes. */
++	ret = device_property_read_u32(&pdev->dev, "snps,rx-channel", &dev->rx_ch);
++	if (!ret && dev->rx_ch > 3)
++		return dev_err_probe(&pdev->dev, -EINVAL,
++				     "snps,rx-channel must be 0..3\n");
++
++	if (device_property_present(&pdev->dev, "snps,syscon")) {
++		unsigned int args[3];
++		struct regmap *regmap;
++
++		regmap = syscon_regmap_lookup_by_phandle_args(pdev->dev.of_node,
++							      "snps,syscon",
++							      3, args);
++		if (IS_ERR(regmap))
++			return dev_err_probe(&pdev->dev, PTR_ERR(regmap),
++					     "getting the regmap failed\n");
++
++		ret = regmap_update_bits(regmap, args[0], args[1], args[2]);
++		if (ret)
++			return dev_err_probe(&pdev->dev, ret,
++					     "writing the syscon failed\n");
++	}
++
++	dev->apb_clk = devm_clk_get_optional_enabled(&pdev->dev, "apb");
++	if (IS_ERR(dev->apb_clk))
++		return dev_err_probe(&pdev->dev, PTR_ERR(dev->apb_clk),
++				     "cannot get the apb clock\n");
++
++	dev->mclk = devm_clk_get_optional_enabled(&pdev->dev, "mclk");
++	if (IS_ERR(dev->mclk))
++		return dev_err_probe(&pdev->dev, PTR_ERR(dev->mclk),
++				     "cannot get the mclk\n");
++
+ 	if (pdata) {
+ 		if (pdata->i2s_pd_init) {
+ 			ret = pdata->i2s_pd_init(dev);
+@@ -1018,8 +1055,8 @@
+ 		if (irq >= 0) {
+ 			ret = dw_pcm_register(pdev);
+ 			dev->use_pio = true;
+-			dev->l_reg = LRBR_LTHR(0);
+-			dev->r_reg = RRBR_RTHR(0);
++			dev->l_reg = LRBR_LTHR(dev->rx_ch);
++			dev->r_reg = RRBR_RTHR(dev->rx_ch);
+ 		} else {
+ 			ret = devm_snd_dmaengine_pcm_register(&pdev->dev, NULL,
+ 					0);
+diff --git a/sound/soc/dwc/local.h b/sound/soc/dwc/local.h
+--- a/sound/soc/dwc/local.h
++++ b/sound/soc/dwc/local.h
+@@ -111,6 +111,9 @@
+ struct dw_i2s_dev {
+ 	void __iomem *i2s_base;
+ 	struct clk *clk;
++	/* Optional, only kept running. */
++	struct clk *apb_clk;
++	struct clk *mclk;
+ 	struct reset_control *reset;
+ 	int active;
+ 	unsigned int capability;
+@@ -123,6 +126,8 @@
+ 	u32 fifo_th;
+ 	u32 l_reg;
+ 	u32 r_reg;
++	/* The RX channel the capture stream arrives on. */
++	unsigned int rx_ch;
+ 	bool is_jh7110; /* Flag for StarFive JH7110 SoC */
+ 
+ 	/* data related to DMA transfers b/w i2s and DMAC */
+--

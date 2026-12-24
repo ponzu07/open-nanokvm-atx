@@ -30,6 +30,28 @@
 		reg = <0x0 0x40000000 0x0 0x40000000>;
 	};
 
+	/* LT6911が音声のクロックも出すので、設定するものはない。 */
+	hdmi_audio: hdmi-audio {
+		compatible = "linux,spdif-dir";
+		#sound-dai-cells = <0>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "HDMI";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&hdmi_codec>;
+		simple-audio-card,frame-master = <&hdmi_codec>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s_slv0>;
+		};
+
+		hdmi_codec: simple-audio-card,codec {
+			sound-dai = <&hdmi_audio>;
+		};
+	};
+
 	reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
@@ -149,6 +171,16 @@
 			function = "i2c0";
 			drive-strength = <3>;
 			bias-pull-up;
+			input-schmitt-disable;
+		};
+	};
+
+	i2s0_pins: i2s0-pins {
+		i2s0-slave-in {
+			pins = "VI_D1", "VI_D4", "VI_CLK0";
+			function = "i2s0";
+			drive-strength = <3>;
+			bias-disable;
 			input-schmitt-disable;
 		};
 	};
@@ -296,6 +328,11 @@
 			};
 		};
 	};
+};
+
+&i2s_slv0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2s0_pins>;
 };
 
 &mipi_rx {

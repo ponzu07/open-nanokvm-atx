@@ -31,8 +31,10 @@ use tokio::{
 
 use crate::{
     atx::{Atx, Button},
+    audio::Audio,
     auth::{self, Auth, Login, Token},
     hid::{Hid, Operator},
+    media::{MAX_READ, Media},
     video::Video,
 };
 
@@ -42,7 +44,7 @@ const LEDS: u8 = 3;
 /// __Host-が付いたCookieは、HTTPSで、このホスト自身だけが設定できる。
 const COOKIE: &str = "__Host-session";
 
-const FILES: [(&str, &str, &str); 4] = [
+const FILES: [(&str, &str, &str); 5] = [
     (
         "/",
         "text/html; charset=utf-8",
@@ -54,6 +56,11 @@ const FILES: [(&str, &str, &str); 4] = [
         "/keys.js",
         "text/javascript",
         include_str!("../web/keys.js"),
+    ),
+    (
+        "/player.js",
+        "text/javascript",
+        include_str!("../web/player.js"),
     ),
 ];
 
@@ -73,6 +80,8 @@ pub struct App {
     pub hid: Hid,
     pub atx: Option<Arc<Atx>>,
     pub video: Video,
+    pub audio: Audio,
+    pub media: Media,
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -80,7 +89,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/login", get(check).post(log_in))
         .route("/logout", post(log_out))
         .route("/log", get(log))
-        .route("/ws", get(connect));
+        .route("/ws", get(connect))
+        .route("/audio", get(listen))
+        .route("/media", get(mount));
     for (path, kind, body) in FILES {
         router = router.route(
             path,
@@ -296,6 +307,56 @@ async fn serve(socket: WebSocket, app: &Arc<App>, token: &Token) {
     }
 }
 
+/// 音声を送る。映像と互いに待たせないように、別の接続にする。
+async fn listen(
+    _: SameOrigin,
+    Session(token): Session,
+    State(app): State<Arc<App>>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    upgrade.on_upgrade(move |mut socket| async move {
+        let mut sounds = app.audio.subscribe();
+        let mut tick = interval(Duration::from_secs(1));
+        while app.auth.valid(&token) {
+            let message = tokio::select! {
+                sound = sounds.recv() => match sound {
+                    Ok(sound) => Message::Binary(sound),
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                },
+                // 無音の間は何も届かないので、切れていないことを空の1件で伝える
+                _ = tick.tick() => Message::Binary(Bytes::new()),
+                // ブラウザーからは何も送らない。届くのは切断だけ
+                _ = socket.recv() => return,
+            };
+            let sent = timeout(Duration::from_secs(5), socket.send(message)).await;
+            if !matches!(sent, Ok(Ok(()))) {
+                return;
+            }
+        }
+    })
+}
+
+/// ブラウザーが持つディスクイメージを、接続が続く間だけPCに見せる。
+async fn mount(
+    _: SameOrigin,
+    Session(token): Session,
+    State(app): State<Arc<App>>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let Some(turn) = app.media.reserve() else {
+        return StatusCode::CONFLICT.into_response();
+    };
+    upgrade
+        .max_message_size(MAX_READ)
+        .on_upgrade(move |socket| async move {
+            let _turn = turn;
+            if let Err(error) = app.media.serve(socket, || app.auth.valid(&token)).await {
+                println!("server: ドライブ: {error:#}");
+            }
+        })
+}
+
 /// ブラウザーからの1件。先頭の1バイトが種類を表す。
 fn operate(app: &Arc<App>, operator: &mut Operator, message: &[u8]) {
     match *message {
@@ -303,6 +364,7 @@ fn operate(app: &Arc<App>, operator: &mut Operator, message: &[u8]) {
         [1, buttons, x0, x1, y0, y1, wheel] => {
             operator.pointer([buttons, x0, x1, y0, y1, wheel]);
         }
+        [4, buttons, x, y, wheel] => operator.motion([buttons, x, y, wheel]),
         [2, button @ 0..=2] => {
             let button = [Button::Power, Button::PowerLong, Button::Reset][usize::from(button)];
             press(app, button);

@@ -340,6 +340,23 @@
 			#interrupt-cells = <2>;
 		};
 
+		/*
+		 * HDMIの音声。snps,sysconで外部の音源に、受信チャンネル1をつなぐ。
+		 * 値は純正の4.19と同じ。
+		 */
+		i2s_slv0: i2s@6051000 {
+			compatible = "snps,designware-i2s";
+			reg = <0x0 0x6051000 0x0 0x400>;
+			interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_PCLK_I2S_S_EB>,
+				 <&periph_clk AX630C_CLK_I2S_REF0_EB>;
+			clock-names = "apb", "mclk";
+			resets = <&periph_clk AX630C_RST_PERIPH_I2S_SLV0>;
+			snps,syscon = <&periph_clk 0x3c 0x00ffffff 0x00080620>;
+			snps,rx-channel = <1>;
+			#sound-dai-cells = <0>;
+		};
+
 		/* リセット直後の24MHzのままだとDMAが間に合わず、PCに認識されない。 */
 		usb: usb@8000000 {
 			compatible = "axera,ax630c-dwc3";

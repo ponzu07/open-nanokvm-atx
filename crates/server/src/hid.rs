@@ -23,7 +23,8 @@ use rustix::{
 pub struct Hid {
     keyboard: Mutex<Keyboard>,
     keyboard_reports: Sender<Vec<u8>>,
-    mouse_reports: Sender<Vec<u8>>,
+    pointer_reports: Sender<Vec<u8>>,
+    motion_reports: Sender<Vec<u8>>,
     controllers: PathBuf,
 }
 
@@ -32,7 +33,8 @@ impl Hid {
         let hid = Self {
             keyboard: Mutex::default(),
             keyboard_reports: writer(&root.join("dev/hidg0")),
-            mouse_reports: writer(&root.join("dev/hidg1")),
+            pointer_reports: writer(&root.join("dev/hidg1")),
+            motion_reports: writer(&root.join("dev/hidg2")),
             controllers: root.join("sys/class/udc"),
         };
         hid.key(0, false); // 前のサーバーが異常終了していたら、押したままのキーが残っている
@@ -66,6 +68,7 @@ pub struct Operator<'a> {
     hid: &'a Hid,
     keys: BTreeSet<u8>,
     pointer: [u8; 6],
+    motion: [u8; 4],
 }
 
 impl<'a> Operator<'a> {
@@ -74,6 +77,7 @@ impl<'a> Operator<'a> {
             hid,
             keys: BTreeSet::new(),
             pointer: [0; 6],
+            motion: [0; 4],
         }
     }
 
@@ -90,7 +94,13 @@ impl<'a> Operator<'a> {
     /// ボタン、XとY(0から32767、リトルエンディアン)、ホイールの順。
     pub fn pointer(&mut self, report: [u8; 6]) {
         self.pointer = report;
-        let _ = self.hid.mouse_reports.send(report.into());
+        let _ = self.hid.pointer_reports.send(report.into());
+    }
+
+    /// ボタン、右と下に動いた量、ホイールの順。
+    pub fn motion(&mut self, report: [u8; 4]) {
+        self.motion = report;
+        let _ = self.hid.motion_reports.send(report.into());
     }
 
     pub fn release(&mut self) {
@@ -100,6 +110,9 @@ impl<'a> Operator<'a> {
         let [buttons, x0, x1, y0, y1, _] = self.pointer;
         if buttons != 0 {
             self.pointer([0, x0, x1, y0, y1, 0]);
+        }
+        if self.motion[0] != 0 {
+            self.motion([0; 4]);
         }
     }
 }

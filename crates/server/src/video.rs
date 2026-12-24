@@ -10,7 +10,7 @@ use std::{
 use axum::body::Bytes;
 use common::{REQUEST_KEY, packet};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
     sync::{Notify, broadcast},
     time::{interval, sleep, timeout},
@@ -71,18 +71,10 @@ impl Video {
     async fn relay(&self, path: &Path) -> io::Result<()> {
         let (mut input, mut output) = UnixStream::connect(path).await?.into_split();
         let receive = async {
-            loop {
-                let length = timeout(Duration::from_secs(5), input.read_u32_le()).await??;
-                let length = length as usize;
-                if !(1..=MAX_PACKET).contains(&length) {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                let mut packet = vec![0; length];
-                input.read_exact(&mut packet).await?;
-                if self.packets.send(packet.into()).is_err() {
-                    return Ok(());
-                }
+            while self.packets.receiver_count() > 0 {
+                timeout(Duration::from_secs(5), forward(&mut input, &self.packets)).await??;
             }
+            Ok(())
         };
         let control = async {
             let mut rate = START_RATE;
@@ -110,6 +102,21 @@ impl Video {
             result = control => result,
         }
     }
+}
+
+/// 1件を受け取って、全員に配る。先頭のu32(リトルエンディアン)が続きの長さを表す。
+pub async fn forward(
+    input: &mut (impl AsyncRead + Unpin),
+    packets: &broadcast::Sender<Bytes>,
+) -> io::Result<()> {
+    let length = input.read_u32_le().await? as usize;
+    if !(1..=MAX_PACKET).contains(&length) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut packet = vec![0; length];
+    input.read_exact(&mut packet).await?;
+    let _ = packets.send(packet.into());
+    Ok(())
 }
 
 #[cfg(test)]

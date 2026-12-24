@@ -3,6 +3,7 @@
 //! 続けられなくなったら基板を再起動する。再起動すると純正のシステムに戻る。
 
 mod dhcp;
+mod media;
 mod net;
 mod usb;
 
@@ -17,6 +18,7 @@ use std::{
             process::CommandExt,
         },
     },
+    path::Path,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -39,6 +41,7 @@ const SETTINGS_SIZE: usize = 64 * 1024;
 
 const VIDEO_USER: u32 = 1;
 const SERVER_USER: u32 = 2;
+const AUDIO_USER: u32 = 3;
 
 fn main() {
     // どのスレッドのパニックでも、理由を残して再起動する
@@ -83,21 +86,21 @@ fn run() -> Result<()> {
 
     // 映像やUSBが動かなくても、画面でログを見られるように先へ進む
     report("USB", usb::set_up());
-    report("映像", give("video0", VIDEO_USER));
-    report("映像", give("es_venc", VIDEO_USER));
-    for name in [
-        "watchdog0",
-        "hidg0",
-        "hidg1",
-        "gpiochip0",
-        "gpiochip1",
-        "gpiochip2",
+    report("映像", give("/dev/video0", VIDEO_USER));
+    report("映像", give("/dev/es_venc", VIDEO_USER));
+    report("音声", give("/dev/snd/pcmC0D0c", AUDIO_USER));
+    for device in [
+        "/dev/watchdog0",
+        "/dev/gpiochip0",
+        "/dev/gpiochip1",
+        "/dev/gpiochip2",
     ] {
-        report("サーバー", give(name, SERVER_USER));
+        report("サーバー", give(device, SERVER_USER));
     }
 
-    let video = UnixListener::bind("/run/video")?;
-    chown("/run/video", Some(SERVER_USER), Some(SERVER_USER))?;
+    let video = listen("/run/video")?;
+    let audio = listen("/run/audio")?;
+    let media = listen("/run/media")?;
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -129,6 +132,12 @@ fn run() -> Result<()> {
         command.stdin(Stdio::from(OwnedFd::from(video)));
         report("映像", supervise(command));
     });
+    thread::spawn(move || {
+        let mut command = program("/audio", AUDIO_USER);
+        command.stdin(Stdio::from(OwnedFd::from(audio)));
+        report("音声", supervise(command));
+    });
+    thread::spawn(move || media::run(&media));
     supervise(program("/server", SERVER_USER))
 }
 
@@ -171,8 +180,16 @@ fn retry<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     }
 }
 
-fn give(device: &str, user: u32) -> Result<()> {
-    chown(format!("/dev/{device}"), Some(user), Some(user)).with_context(|| device.to_owned())
+/// サーバーだけがつなげるソケットを作る。
+fn listen(path: &str) -> Result<UnixListener> {
+    let listener = UnixListener::bind(path).context(path.to_owned())?;
+    chown(path, Some(SERVER_USER), Some(SERVER_USER))?;
+    Ok(listener)
+}
+
+fn give(device: impl AsRef<Path>, user: u32) -> Result<()> {
+    let device = device.as_ref();
+    chown(device, Some(user), Some(user)).with_context(|| device.display().to_string())
 }
 
 fn report(what: &str, result: Result<()>) {

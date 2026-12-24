@@ -4,8 +4,10 @@
 //! LISTENに待ち受けるアドレスを指定する。
 
 mod atx;
+mod audio;
 mod auth;
 mod hid;
+mod media;
 mod video;
 mod web;
 
@@ -61,6 +63,8 @@ async fn main() -> Result<()> {
         hid: hid::Hid::new(&root),
         atx,
         video: video::Video::new(),
+        audio: audio::Audio::new(),
+        media: media::Media::new(root.join("run/media")),
     });
     let tls = tls(&settings)?;
     let listener = TcpListener::bind(listen)
@@ -72,6 +76,10 @@ async fn main() -> Result<()> {
     tokio::spawn({
         let (app, path) = (app.clone(), root.join("run/video"));
         async move { app.video.run(&path).await }
+    });
+    tokio::spawn({
+        let (app, path) = (app.clone(), root.join("run/audio"));
+        async move { app.audio.run(&path).await }
     });
 
     let service = TowerToHyperService::new(web::router(app));

@@ -117,11 +117,94 @@ function draw(frame) {
   frame.close();
 }
 
+// 音声
+
+let speaker; // 鳴らしている間だけある
+
+$('sound').addEventListener('click', async () => {
+  if (speaker) {
+    speaker.close();
+    speaker = undefined;
+  } else {
+    speaker = new AudioContext();
+    const context = speaker;
+    await context.audioWorklet.addModule('/player.js');
+    const player = new AudioWorkletNode(context, 'player', { numberOfInputs: 0, outputChannelCount: [2] });
+    player.connect(context.destination);
+    listen(context, player.port);
+  }
+  $('sound').classList.toggle('on', Boolean(speaker));
+});
+
+// サーバーは毎秒何かを送る。5秒届かなければつなぎ直す
+function listen(context, port) {
+  if (context.state === 'closed') return;
+  const socket = new WebSocket(`wss://${location.host}/audio`);
+  socket.binaryType = 'arraybuffer';
+  let timer = setTimeout(() => socket.close(), 5000);
+  socket.onmessage = ({ data }) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => socket.close(), context.state === 'closed' ? 0 : 5000);
+    if (data.byteLength) port.postMessage(data, [data]);
+  };
+  socket.onclose = () => {
+    clearTimeout(timer);
+    setTimeout(listen, 1000, context, port);
+  };
+}
+
+// 仮想ドライブ。イメージはブラウザーが持ったままで、PCが読む部分だけを送る
+
+let drive; // 見せている間だけある
+
+$('image').addEventListener('change', () => {
+  const [file] = $('image').files;
+  const socket = new WebSocket(`wss://${location.host}/media`);
+  socket.binaryType = 'arraybuffer';
+  socket.onopen = () => {
+    const image = new DataView(new ArrayBuffer(9));
+    image.setUint8(0, /\.iso$/i.test(file.name) ? 1 : 0); // 1ならCD-ROM、0ならディスク
+    image.setBigUint64(1, BigInt(file.size), true);
+    socket.send(image);
+  };
+  let sent = Promise.resolve();
+  socket.onmessage = ({ data }) => {
+    const place = new DataView(data);
+    const start = Number(place.getBigUint64(0));
+    const part = file.slice(start, start + place.getUint32(8)).arrayBuffer();
+    // 頼まれた順に返す
+    sent = sent.then(async () => socket.send(await part)).catch(() => socket.close());
+  };
+  socket.onclose = () => {
+    if (socket !== drive) return;
+    unmount();
+    ask(`${file.name} was disconnected`, () => {});
+  };
+  drive = socket;
+  $('mount').textContent = `Unmount ${file.name}`;
+  $('image').value = ''; // 同じファイルをもう一度選べるようにする
+});
+
+function unmount() {
+  const socket = drive;
+  drive = undefined;
+  socket.close();
+  $('mount').textContent = 'Mount disk image';
+}
+
+window.addEventListener('beforeunload', (event) => {
+  if (drive) event.preventDefault();
+});
+
 // マウス
 
 let last; // 最後の位置。取り消されたときのeventの座標は0になる
 
 function point(event, buttons, wheel = 0) {
+  if (document.pointerLockElement) {
+    move(event, buttons, wheel);
+    return;
+  }
   if (event.type !== 'pointercancel') last = event;
   const box = screen.getBoundingClientRect();
   const scale = Math.min(box.width / screen.width, box.height / screen.height);
@@ -134,6 +217,22 @@ function point(event, buttons, wheel = 0) {
   send(1, buttons, x & 255, x >> 8, y & 255, y >> 8, wheel);
 }
 
+// 動いた量を送る。1件で送れるのは127まで
+function move({ movementX, movementY }, buttons, wheel) {
+  const limit = (value) => Math.min(Math.max(value, -127), 127);
+  let x = Math.round(movementX);
+  let y = Math.round(movementY);
+  do {
+    const [stepX, stepY] = [limit(x), limit(y)];
+    send(4, buttons, stepX & 255, stepY & 255, wheel);
+    [x, y, wheel] = [x - stepX, y - stepY, 0];
+  } while (x || y);
+}
+
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement) send(4, 0, 0, 0, 0); // ボタンを押したまま抜けることがある
+});
+
 function click(event, button) {
   point(event, button);
   point(event, 0);
@@ -145,7 +244,7 @@ screen.addEventListener('pointerdown', (event) => {
   event.preventDefault();
   input.blur();
   if (event.pointerType !== 'touch') {
-    screen.setPointerCapture(event.pointerId);
+    if (!document.pointerLockElement) screen.setPointerCapture(event.pointerId);
     point(event, event.buttons & 31);
   } else if (event.isPrimary) {
     const timer = setTimeout(() => {
@@ -422,22 +521,26 @@ document.querySelectorAll('dialog .close').forEach((button) => {
   button.addEventListener('click', () => button.closest('dialog').close());
 });
 
+// confirm()で聞くと、答えるまでPingにも答えられず、30秒で接続が切れる
+function ask(question, run) {
+  $('question').firstElementChild.textContent = question;
+  $('yes').onclick = () => {
+    $('question').close();
+    run();
+  };
+  $('question').showModal();
+}
+
 function action(id, question, run) {
   $(id).addEventListener('click', () => {
     $('menu').close();
-    if (!question) {
-      run();
-      return;
-    }
-    // confirm()で聞くと、答えるまでPingにも答えられず、30秒で接続が切れる
-    $('question').firstElementChild.textContent = question;
-    $('yes').onclick = () => {
-      $('question').close();
-      run();
-    };
-    $('question').showModal();
+    if (question) ask(question, run);
+    else run();
   });
 }
+action('mount', '', () => (drive ? unmount() : $('image').click()));
+$('capture').hidden = !screen.requestPointerLock;
+action('capture', '', () => screen.requestPointerLock());
 action('press', '', () => send(2, 0));
 action('hold', 'Force the PC off?', () => send(2, 1));
 action('reset', 'Reset the PC?', () => send(2, 2));

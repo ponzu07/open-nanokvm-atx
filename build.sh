@@ -24,7 +24,7 @@ echo "$sha256  $tarball" | sha256sum -c --quiet
 
 export CARGO_HOME="$PWD/target/cargo"
 cargo build --release --locked --target aarch64-unknown-linux-gnu \
-    -p init -p server -p setup -p video
+    -p audio -p init -p server -p setup -p video
 
 # 前回の結果が残ると、消したパッチや日付の古いファイルが反映されないので、毎回作り直す
 linux=target/linux-$version

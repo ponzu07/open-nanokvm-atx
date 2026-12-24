@@ -8,3 +8,4 @@ dir /run 0755 0 0
 file /init ../aarch64-unknown-linux-gnu/release/init 0755 0 0
 file /server ../aarch64-unknown-linux-gnu/release/server 0755 0 0
 file /video ../aarch64-unknown-linux-gnu/release/video 0755 0 0
+file /audio ../aarch64-unknown-linux-gnu/release/audio 0755 0 0

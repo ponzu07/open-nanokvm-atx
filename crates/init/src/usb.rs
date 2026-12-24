@@ -1,10 +1,16 @@
-//! PCに見せるUSBのキーボードとマウス。
+//! PCに見せるUSBのキーボードとマウスとドライブ。
 
-use std::{fs, io, os::unix::fs::chown, path::Path};
+use std::{
+    fs, io,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 
-use crate::SERVER_USER;
+use crate::{SERVER_USER, give, retry};
+
+const DRIVE: &str = "mass_storage.image";
 
 /// HID 1.11の付録Bにあるブートキーボード。JISのキーを含む0xE7までのキーコードを受け付ける。
 const KEYBOARD: &[u8] = &[
@@ -30,55 +36,108 @@ const MOUSE: &[u8] = &[
     0xc0, 0xc0,
 ];
 
+/// 動いた量を送るマウス。先頭の3バイトは、HID 1.11の付録Bにあるブートマウスと同じ並び。
+const RELATIVE_MOUSE: &[u8] = &[
+    0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, 0x09, 0x01, 0xa1, 0x00, // マウス
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, //
+    0x75, 0x01, 0x95, 0x05, 0x81, 0x02, 0x75, 0x03, 0x95, 0x01, 0x81, 0x01, // ボタン
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7f, //
+    0x75, 0x08, 0x95, 0x03, 0x81, 0x06, // X、Y、ホイール
+    0xc0, 0xc0,
+];
+
 pub fn set_up() -> Result<()> {
-    let gadget = Path::new("/sys/kernel/config/usb_gadget/kvm");
-    let write = |name: &str, value: &[u8]| {
-        fs::write(gadget.join(name), value).with_context(|| name.to_owned())
-    };
-
-    create(gadget)?;
+    create("")?;
     // Linuxのガジェットが広く使う番号
-    write("idVendor", b"0x1d6b")?;
-    write("idProduct", b"0x0104")?;
+    write("idVendor", "0x1d6b")?;
+    write("idProduct", "0x0104")?;
     // キーボードとマウスには十分で、基板の配線でも安定する
-    write("max_speed", b"full-speed")?;
-    create(&gadget.join("strings/0x409"))?;
-    write("strings/0x409/manufacturer", b"open-nanokvm-atx")?;
-    write("strings/0x409/product", b"KVM")?;
-    create(&gadget.join("configs/c.1"))?;
+    write("max_speed", "full-speed")?;
+    create("strings/0x409")?;
+    write("strings/0x409/manufacturer", "open-nanokvm-atx")?;
+    write("strings/0x409/product", "KVM")?;
+    create("configs/c.1")?;
     // スリープ中のPCを起こせる機器だと伝える
-    write("configs/c.1/bmAttributes", b"0xa0")?;
+    write("configs/c.1/bmAttributes", "0xa0")?;
 
-    // BIOSに見分けさせるのはキーボードだけ。ブート用のマウス(2)は相対座標と決まっている
-    for (function, boot, report, length) in [
-        ("hid.keyboard", b"1", KEYBOARD, b"8"),
-        ("hid.mouse", b"0", MOUSE, b"6"),
+    // BIOSは、ブート用のキーボード(1)と、ブート用の相対座標のマウス(2)だけを使える
+    for (function, subclass, protocol, report, length) in [
+        ("hid.keyboard", "1", "1", KEYBOARD, "8"),
+        ("hid.mouse", "0", "0", MOUSE, "6"),
+        ("hid.relative", "1", "2", RELATIVE_MOUSE, "4"),
     ] {
         let directory = format!("functions/{function}");
-        create(&gadget.join(&directory))?;
-        write(&format!("{directory}/subclass"), boot)?;
-        write(&format!("{directory}/protocol"), boot)?;
+        create(&directory)?;
+        write(&format!("{directory}/subclass"), subclass)?;
+        write(&format!("{directory}/protocol"), protocol)?;
         write(&format!("{directory}/report_length"), length)?;
         write(&format!("{directory}/report_desc"), report)?;
-        write(&format!("{directory}/interval"), b"1")?;
-        write(&format!("{directory}/no_out_endpoint"), b"1")?;
-        std::os::unix::fs::symlink(
-            gadget.join(&directory),
-            gadget.join("configs/c.1").join(function),
-        )?;
+        write(&format!("{directory}/interval"), "1")?;
+        write(&format!("{directory}/no_out_endpoint"), "1")?;
+        link(function)?;
     }
 
-    let controller = crate::retry(|| {
+    create(&format!("functions/{DRIVE}"))?;
+    write(&format!("functions/{DRIVE}/lun.0/removable"), "1")?;
+    write(&format!("functions/{DRIVE}/lun.0/ro"), "1")?;
+
+    bind()
+}
+
+/// ドライブを見せる。付け外しの間、PCからはキーボードとマウスも1秒ほど外れる。
+pub fn insert(image: &str, cdrom: bool) -> Result<()> {
+    let lun = format!("functions/{DRIVE}/lun.0");
+    unbind()?;
+    link(DRIVE)?;
+    write(&format!("{lun}/cdrom"), if cdrom { "1" } else { "0" })?;
+    // イメージの大きさは、カーネルが受け付けを始めてから決まる
+    retry(|| fs::write(path(&format!("{lun}/file")), image)).context("イメージを開けない")?;
+    bind()
+}
+
+/// insertが途中で失敗した後でも、元に戻す。
+pub fn eject() -> Result<()> {
+    let _ = unbind();
+    let _ = fs::remove_file(path(&format!("configs/c.1/{DRIVE}")));
+    write(&format!("functions/{DRIVE}/lun.0/forced_eject"), "1")?;
+    bind()
+}
+
+fn bind() -> Result<()> {
+    let controller = retry(|| {
         fs::read_dir("/sys/class/udc")?
             .next()
             .ok_or(io::ErrorKind::NotFound)?
     })
     .context("USBコントローラーがない")?;
     write("UDC", controller.file_name().as_encoded_bytes())?;
+    for device in ["/dev/hidg0", "/dev/hidg1", "/dev/hidg2"] {
+        give(device, SERVER_USER)?;
+    }
     // PCを起こす信号を、サーバーが出せるようにする
-    chown(controller.path().join("srp"), Some(SERVER_USER), None).context("srp")
+    give(controller.path().join("srp"), SERVER_USER)
 }
 
-fn create(directory: &Path) -> Result<()> {
-    fs::create_dir(directory).with_context(|| directory.display().to_string())
+fn unbind() -> Result<()> {
+    write("UDC", "\n")
+}
+
+fn link(function: &str) -> Result<()> {
+    symlink(
+        path(&format!("functions/{function}")),
+        path(&format!("configs/c.1/{function}")),
+    )
+    .with_context(|| function.to_owned())
+}
+
+fn create(name: &str) -> Result<()> {
+    fs::create_dir(path(name)).with_context(|| name.to_owned())
+}
+
+fn write(name: &str, value: impl AsRef<[u8]>) -> Result<()> {
+    fs::write(path(name), value).with_context(|| name.to_owned())
+}
+
+fn path(name: &str) -> PathBuf {
+    Path::new("/sys/kernel/config/usb_gadget/kvm").join(name)
 }

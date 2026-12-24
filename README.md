@@ -4,12 +4,13 @@
 
 Unofficial firmware for the Sipeed NanoKVM-Pro **ATX** (the PCIe bracket model). Everything above U-Boot is built from source.
 
-It is Linux 6.18 and three small Rust programs. It boots once from the spare slot and runs from RAM, so a reboot brings the stock system back. There is no shell, SSH or cloud service.
+It is Linux 6.18 and four small Rust programs. It boots once from the spare slot and runs from RAM, so a reboot brings the stock system back. There is no shell, SSH or cloud service.
 
-**Tested on one device: booting, HDMI input from 640x480 to 2560x1440, keyboard and mouse, streaming. The ATX buttons are not tested on hardware yet.**
+**Tested on one device: booting, HDMI input from 640x480 to 2560x1440, audio, keyboard, mouse, USB drive, streaming. The ATX buttons are not tested on hardware yet.**
 
-- H.264 video in the browser, only while someone is watching
-- Keyboard and mouse, with US and JIS on-screen keyboards and text input from phones
+- H.264 video and HDMI audio in the browser, only while someone is watching
+- Keyboard and mouse (absolute or relative), US and JIS on-screen keyboards, text input from phones
+- ISO and disk images on your computer as a read-only USB drive, without uploading them first
 - Power button, reset button and status LEDs
 
 ## Build
@@ -35,9 +36,6 @@ It asks for a new password (8+ characters), prints the certificate fingerprint a
 
 - [ ] Test the ATX buttons on hardware
 - [ ] Permanent installation
-- [ ] Relative mouse mode
-- [ ] Virtual media
-- [ ] Audio
 
 ## License
 
