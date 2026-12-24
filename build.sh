@@ -36,7 +36,8 @@ unpack "$linux.tar.xz" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$linux.tar.
 export CARGO_HOME="$PWD/target/cargo" CROSS_COMPILE=aarch64-linux-gnu-
 
 cp -a tf-a/plat "target/$tf_a"
-make -s -C "target/$tf_a" -j"$(nproc)" PLAT=ax630c bl31
+# 日時が入ると、中身が同じでもコミットのたびに書き直すことになる
+make -s -C "target/$tf_a" -j"$(nproc)" PLAT=ax630c BUILD_MESSAGE_TIMESTAMP='""' bl31
 
 cargo build --release --locked --target aarch64-unknown-none-softfloat -p boot
 aarch64-linux-gnu-objcopy -O binary target/aarch64-unknown-none-softfloat/release/boot target/boot.bin
