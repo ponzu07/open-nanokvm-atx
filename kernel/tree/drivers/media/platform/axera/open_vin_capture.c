@@ -260,6 +260,7 @@ MODULE_PARM_DESC(wdma_chn, "IFE-WDMA channel for the packed YUV422 plane");
 #define OVC_RST1_NLINES		23
 #define OVC_RST1_SKIP_LINE	20	/* mux-domain kick line; never in the sweeps (spec) */
 #define OVC_RST0_CSI_LINES	0x00001c3c	/* csirx0 pixel/ppi/prst/sys + deskew0/1 + dphyrx */
+#define OVC_RST0_IFE_LINES	0x0005e000	/* IFE with its write DMA (spec-vin-reset §2) */
 
 /* AXI-master quiesce ctrl/status regs, in the 0x02400000 ISP file
  * (spec-vin-reset step 4/9): write 0xFFFFFFFF to ctrl, poll status clear,
@@ -1258,8 +1259,19 @@ static void ovc_stop_streaming(struct vb2_queue *vq)
 
 	/* Receiver last, mirroring start (it was brought up first). */
 	ovc_csi2_stream(ovc, false);
-	if (ovc_axi_quiesce(ovc))
+
+	/*
+	 * The write DMA remembers a frame that was cut off or never began.
+	 * After the next start it would then ignore the first buffer, or write
+	 * past the end of a buffer. A reset in the middle of a write could
+	 * hang the bus, hence only after the drain.
+	 */
+	if (ovc_axi_quiesce(ovc)) {
 		dev_warn(ovc->dev, "AXI drain timed out at STREAMOFF\n");
+	} else {
+		ovc_clkrst_wr(ovc, OVC_RST0_ASSERT, OVC_RST0_IFE_LINES);
+		ovc_clkrst_wr(ovc, OVC_RST0_DEASSERT, OVC_RST0_IFE_LINES);
+	}
 
 	/* The hardware may write into a buffer up to here. */
 	ovc_return_buffers(ovc, VB2_BUF_STATE_ERROR);

@@ -151,7 +151,7 @@ impl Capture {
     pub fn newest(&self, limit: Duration) -> io::Result<Option<usize>> {
         let limit = Timespec {
             tv_sec: limit.as_secs() as i64,
-            tv_nsec: 0,
+            tv_nsec: limit.subsec_nanos().into(),
         };
         let mut newest = None;
         while newest.is_none() {

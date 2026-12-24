@@ -55,25 +55,21 @@ fn serve(mut stream: UnixStream) -> Result<()> {
         rate: u32::from_le_bytes(rate),
         key: false,
     };
-    let mut last = Mode::read();
     let mut shown = String::new();
     while server.connected {
-        let mode = Mode::read();
-        let mut status = "no signal".to_owned();
-        // 切り替わった直後は値が揺れるので、同じ値が続くまで待つ
-        if let Some(mode) = mode.filter(|_| mode == last) {
-            match encode(mode, &mut server) {
-                Err(error) if server.connected => status = format!("{mode}: {error:#}"),
+        let status = match Mode::read() {
+            None => "no signal".to_owned(),
+            Some(mode) => match encode(mode, &mut server) {
+                Err(error) if server.connected => format!("{mode}: {error:#}"),
                 _ => continue,
-            }
-        }
-        last = mode;
+            },
+        };
         let _ = server.send_status(&status);
         if status != shown {
             println!("video: {status}");
             shown = status;
         }
-        thread::sleep(Duration::from_millis(500));
+        thread::sleep(Duration::from_millis(100));
     }
     Ok(())
 }
@@ -100,6 +96,7 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
         .collect::<io::Result<Vec<_>>>()?;
     capture.start()?;
 
+    let started = Instant::now();
     let mut checked = None::<Instant>;
     let mut packet = Vec::new();
     loop {
@@ -114,11 +111,15 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
             encoder.request_keyframe();
         }
 
-        let Some(index) = capture.newest(Duration::from_secs(2))? else {
-            if mode.has_changed() {
+        let Some(index) = capture.newest(Duration::from_millis(200))? else {
+            // 途切れると、始め直すまで届かないことがある
+            if checked.is_some() || mode.has_changed() {
                 return Ok(());
             }
-            bail!("no frames");
+            if started.elapsed() > Duration::from_secs(2) {
+                bail!("no frames");
+            }
+            continue;
         };
         packet.clear();
         packet.resize(HEADER, 0);
