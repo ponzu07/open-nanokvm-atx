@@ -1,7 +1,7 @@
 ---
 type: Manual
 title: 開発
-description: ビルド、検査、手元のPCでの動かし方、カーネルの更新
+description: ビルド、検査、手元のPCでの動かし方、カーネルとTF-Aの更新
 ---
 
 # 開発
@@ -20,9 +20,13 @@ podmanだけあればよい。
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
+cargo clippy --all-targets
+cargo clippy -p boot --target aarch64-unknown-none-softfloat
+cargo test
+shellcheck build.sh install.sh
 ```
+
+`boot`と`tf-a`は、必ず`install.sh try`でも確かめる。動かなくても、電源を入れ直せば純正に戻る。
 
 ## サーバーを手元で動かす
 
@@ -43,3 +47,9 @@ ROOT=target/root LISTEN=127.0.0.1:8443 cargo run -p server
 - `kernel/config`は`make allnoconfig`に足す設定。依存関係で消えた設定があると、ビルドが止まる。
 
 6.18系の更新は、`build.sh`の版と、kernel.orgの`sha256sums.asc`にあるハッシュを書き換える。
+
+## TF-A
+
+`tf-a/plat/`は新しいファイルで、TF-Aのソースに重ねて置く。
+
+TF-Aの更新は、`build.sh`の版とハッシュを書き換える。公式のハッシュはないので、tarballの中身を[公式のGit](https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git)の同じ版のタグと比べてから決める。

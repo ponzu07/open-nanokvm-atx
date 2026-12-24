@@ -14,16 +14,16 @@ mod web;
 use std::{
     env,
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Write, stdin},
     net::{Ipv4Addr, SocketAddr},
+    os::fd::AsFd,
     path::PathBuf,
-    process,
     sync::Arc,
     time::Duration,
 };
 
 use anyhow::{Context, Result};
-use common::{EXIT_REBOOT, setting};
+use common::setting;
 use hyper::server::conn::http1;
 use hyper_util::{
     rt::{TokioIo, TokioTimer},
@@ -65,6 +65,7 @@ async fn main() -> Result<()> {
         video: video::Video::new(),
         audio: audio::Audio::new(),
         media: media::Media::new(root.join("run/media")),
+        init: stdin().as_fd().try_clone_to_owned()?.into(),
     });
     let tls = tls(&settings)?;
     let listener = TcpListener::bind(listen)
@@ -72,7 +73,6 @@ async fn main() -> Result<()> {
         .with_context(|| listen.to_string())?;
 
     tokio::spawn(watchdog(root.join("dev/watchdog0")));
-    tokio::spawn(return_unless_used(app.clone()));
     tokio::spawn({
         let (app, path) = (app.clone(), root.join("run/video"));
         async move { app.video.run(&path).await }
@@ -127,14 +127,5 @@ async fn watchdog(path: PathBuf) {
     };
     while device.write_all(b"\0").is_ok() {
         sleep(Duration::from_secs(10)).await;
-    }
-}
-
-/// 誰もログインできない状態に陥っても戻れるように、ログインがないまま15分たったら再起動する。
-async fn return_unless_used(app: Arc<web::App>) {
-    sleep(Duration::from_secs(15 * 60)).await;
-    if !app.auth.used() {
-        println!("server: ログインがないので再起動する");
-        process::exit(EXIT_REBOOT);
     }
 }

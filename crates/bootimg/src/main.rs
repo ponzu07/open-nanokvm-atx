@@ -1,4 +1,4 @@
-//! カーネルとデバイスツリーを、純正のU-Bootが起動できる形にする。
+//! 起動に使うプログラムとデバイスツリーを、SPLとbootが読める形にする。
 //!
 //! 使い方: bootimg 入力 出力
 
@@ -8,9 +8,9 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
 
-/// U-Bootのsecureboot.hにあるimg_headerの大きさ。
+/// SPLがイメージの先頭に求めるヘッダーの大きさ。
 const HEADER_SIZE: usize = 1024;
-/// 圧縮したデータがこれより小さいと、U-Bootは展開する回路に渡す長さを間違え、末尾が壊れる。
+/// 圧縮したデータがこれより小さいと、SPLは展開する回路に渡す長さを間違え、末尾が壊れる。
 const MIN_PAYLOAD: usize = 8 * 1024 + 16;
 
 fn main() -> Result<()> {
@@ -24,7 +24,7 @@ fn main() -> Result<()> {
     fs::write(&output, image).with_context(|| output.display().to_string())
 }
 
-/// カーネルもデバイスツリーも自分の長さを持つので、後ろに足したデータは読まれない。
+/// 後ろに足したデータは、どのプログラムも読まない。
 fn compress(mut data: Vec<u8>) -> Vec<u8> {
     let mut payload = axgzip::compress(&data);
     while payload.len() < MIN_PAYLOAD {
@@ -34,7 +34,7 @@ fn compress(mut data: Vec<u8>) -> Vec<u8> {
     payload
 }
 
-/// 署名の欄は空にする。U-Bootが署名を確かめるのは、ヒューズでその設定にしたチップだけ。
+/// 署名の欄は空にする。SPLが署名を確かめるのは、ヒューズでその設定にしたチップだけ。
 fn header(payload: &[u8]) -> [[u8; 4]; HEADER_SIZE / 4] {
     let mut words = [0; HEADER_SIZE / 4];
     words[1] = 0x5554_3322;

@@ -128,8 +128,9 @@ static int ax630c_mux_value(unsigned int pin, unsigned int func)
 }
 
 /*
- * U-Boot leaves the D-PHY transmitter running after the boot logo, and while it
- * runs a CDTX_* pad with any other function reads 0 whatever is on the ball.
+ * The vendor's U-Boot leaves the D-PHY transmitter running after the boot logo,
+ * and while it runs a CDTX_* pad with any other function reads 0 whatever is on
+ * the ball.
  * Hold it in reset with MIPI signalling disabled, as the vendor kernel does.
  *
  * axera,dphytx-reset  = <&syscon 0xB8 6>   (regmap, set-alias register, bit)

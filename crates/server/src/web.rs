@@ -2,8 +2,7 @@
 
 use std::{
     fs::File,
-    io::{self, ErrorKind, Read},
-    process,
+    io::{self, ErrorKind, Read, Write},
     sync::Arc,
     time::Duration,
 };
@@ -20,7 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use common::{EXIT_REBOOT, packet};
+use common::{packet, request};
 use futures_util::{SinkExt, StreamExt};
 use rustix::fs::{Mode, OFlags, open};
 use tokio::{
@@ -82,6 +81,14 @@ pub struct App {
     pub video: Video,
     pub audio: Audio,
     pub media: Media,
+    pub init: File,
+}
+
+impl App {
+    /// 開発用のPCでは相手がいないので、失敗してもそのまま続ける。
+    fn ask_init(&self, request: u8) {
+        let _ = (&self.init).write_all(&[request]);
+    }
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -173,6 +180,7 @@ async fn log_in(_: SameOrigin, State(app): State<Arc<App>>, password: String) ->
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     println!("server: ログインした");
+    app.ask_init(request::LOGGED_IN);
     let cookie = format!(
         "{COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Strict",
         auth::encode(&token)
@@ -369,10 +377,7 @@ fn operate(app: &Arc<App>, operator: &mut Operator, message: &[u8]) {
             let button = [Button::Power, Button::PowerLong, Button::Reset][usize::from(button)];
             press(app, button);
         }
-        [3] => {
-            println!("server: 画面から再起動を頼まれた");
-            process::exit(EXIT_REBOOT);
-        }
+        [3, request @ (request::RESTART | request::STOCK)] => app.ask_init(request),
         _ => {}
     }
 }

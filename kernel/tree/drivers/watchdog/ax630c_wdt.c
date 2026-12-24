@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+// Changed for open-nanokvm-atx, December 2026.
 /*
  * Watchdog driver for the Axera AX630C (AX620E family).
  *
@@ -9,11 +10,10 @@
  * This block is boot-critical on the NanoKVM-Pro for two reasons worth stating
  * up front, because they invert the usual watchdog assumptions:
  *
- *  - U-Boot ARMS IT ~30 s before `booti` and nothing else pets it. A kernel
- *    without this driver is hard-reset a minute into every boot.
- *  - The board's TF-A implements no PSCI SYSTEM_RESET, so the watchdog is also
- *    a reboot mechanism. (A syscon-reboot node handles the ordinary case at a
- *    higher notifier priority; this is the fallback behind it.)
+ *  - TF-A ARMS IT before it starts the bootloader, and nothing else pets it. A
+ *    kernel without this driver is hard-reset a minute into every boot.
+ *  - The vendor's TF-A implements no PSCI SYSTEM_RESET, so the watchdog is also
+ *    the fallback for a reboot.
  *
  * Despite the DesignWare-looking neighbours on this SoC the register interface
  * is NOT dw_wdt: different offsets, a magic-word kick, and a timeout register
@@ -77,8 +77,8 @@
  * arithmetic for whatever firmware left selected.
  *
  * A reparent is not glitch-free, and the core performs it before probe, while
- * U-Boot's dog is still armed. That is safe here and stays safe as long as the
- * DT does not select a source FASTER than firmware's: U-Boot leaves the 24 MHz
+ * TF-A's dog is still armed. That is safe here and stays safe as long as the
+ * DT does not select a source FASTER than firmware's: TF-A leaves the 24 MHz
  * source selected and clk_set_parent() is a no-op when the parent already
  * matches, so nothing is written at all on this board. Selecting a slower
  * source would only stretch the remaining count.
@@ -238,7 +238,7 @@ static int ax630c_wdt_probe(struct platform_device *pdev)
 		return PTR_ERR(wdt->base);
 
 	/*
-	 * Stop the dog first. U-Boot left it armed and counting, and everything
+	 * Stop the dog first. TF-A left it armed and counting, and everything
 	 * below -- a deferred clock or reset lookup most of all -- must not race
 	 * it. Every error return past this point re-arms it, so a failed probe
 	 * still leaves a board that reboots rather than one that hangs with no
@@ -248,7 +248,7 @@ static int ax630c_wdt_probe(struct platform_device *pdev)
 
 	/*
 	 * Release both resets before the clocks. Firmware already leaves them
-	 * released -- U-Boot could not have programmed the block otherwise --
+	 * released -- TF-A could not have programmed the block otherwise --
 	 * so this is two alias writes that remove a dependency on which
 	 * bootloader ran. Optional, because a DT that omits them describes a
 	 * board where firmware owns the lines, and the calls then no-op.

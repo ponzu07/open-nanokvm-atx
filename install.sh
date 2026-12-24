@@ -1,46 +1,88 @@
 #!/bin/bash
 # 純正のシステムの上で、rootで実行する。
 #
-#   install.sh try [名前]...  予備側に書き込み、1回だけ起動する。名前は証明書に加える
-#   install.sh log            前回試したときのログを表示する
-#   install.sh remove         予備側を元に戻す
+#   install.sh try [名前]...  予備側に書き込んで試す。名前は証明書に加える
+#   install.sh install        tryで動いたものを常用する。純正のシステムは予備側に残す
+#   install.sh remove         純正だけの状態に戻す
+#   install.sh log            前回のログを表示する
 set -euo pipefail
 cd "$(dirname "$0")"
 
-dtb=/dev/mmcblk0p12
-dtb_b=/dev/mmcblk0p13
-kernel=/dev/mmcblk0p14
-kernel_b=/dev/mmcblk0p15
+# 起動に使う区画は2組ある。電源を入れたときは、いつもA側から起動する。
+# 番号はA側のもので、B側はその次の番号
+partition=/dev/mmcblk0p
+tf_a=3
+boot=5
+optee=10
+dtb=12
+kernel=14
 layout='mmcblk0:768K(spl),512K(ddrinit),256K(atf),256K(atf_b),1536K(uboot),1536K(uboot_b),1M(env),6M(logo),6M(logo_b),1M(optee),1M(optee_b),1M(dtb),1M(dtb_b),64M(kernel),64M(kernel_b),'
+A=0
+B=1
 
 fail() {
     echo "$1" >&2
     exit 1
 }
 
-check() {
-    [[ $EUID = 0 ]] || fail 'rootで実行する'
-    grep -q ATX /proc/lt6911_info/version 2>/dev/null || fail 'NanoKVM-Pro ATXの純正のシステムではない'
-    grep -qF "$layout" /proc/cmdline || fail '区画の並びが違う'
-    ((($(devmem 0x02390024) & 0xc) == 0x4)) || fail '予備側から起動している'
-}
-
-# dtb_bの後ろ半分に置いた設定
+# 使われていないdtb_bの後ろ半分に、設定を置く
 settings() {
-    dd if=$dtb_b bs=512K skip=1 status=none | tr -d '\0'
+    dd if=$partition$((dtb + B)) bs=512K skip=1 status=none | tr -d '\0'
 }
 
 installed() {
     [[ $(settings) = 'open-nanokvm-atx 1'* ]]
 }
 
-# 区画に書き、読み戻して確かめる。位置は512KiB単位
+# 書いてよい本体かを確かめ、純正のシステムが動いている側を調べる
+check() {
+    grep -q ATX /proc/lt6911_info/version 2>/dev/null || fail 'NanoKVM-Pro ATXの純正のシステムではない'
+    grep -qF "$layout" /proc/cmdline || fail '区画の並びが違う'
+    case $(($(devmem 0x02390024) & 0xc)) in
+    4) stock=$A ;;
+    8) stock=$B ;;
+    *) fail 'どちら側で動いているか分からない' ;;
+    esac
+    # OP-TEEは使わないが、壊れているとSPLが止まる
+    local n parts=("$optee")
+    installed || parts+=("$tf_a" "$boot" "$dtb" "$kernel")
+    for n in "${parts[@]}"; do
+        cmp -s $partition$((n + A)) $partition$((n + B)) || fail '両側が同じ純正の状態ではないので、上書きしない'
+    done
+}
+
+# 区画の中身がファイルと同じかを調べる。位置は512KiB単位
+same() {
+    cmp -s -n "$(wc -c <"$1")" -i "0:$((${3-0} * 512 * 1024))" "$1" "$partition$2"
+}
+
+# 違うときだけ書き、読み戻して確かめる
 write() {
-    local from=$1 to=$2 position=$3
-    dd if="$from" of="$to" bs=512K seek="$position" conv=notrunc,fsync status=none
-    blockdev --flushbufs "$to"
-    cmp -n "$(wc -c <"$from")" -i "0:$((position * 512 * 1024))" "$from" "$to" ||
-        fail "${to}に正しく書けていない"
+    same "$@" && return
+    dd if="$1" of="$partition$2" bs=512K seek="${3-0}" conv=notrunc,fsync status=none
+    blockdev --flushbufs "$partition$2"
+    same "$@" || fail "$partition$2に正しく書けていない"
+}
+
+# 途中で電源が切れても、起動できるか、もう一方の側へ移るように、カーネルから書く。
+# ただし、bootとtf-aを書いている一瞬に切れると、SPLが止まる
+write_new() {
+    # ログインがあったという記録を消す。次のログインまでは、動いたことがないものとして扱う
+    dd if=/dev/zero of=$partition$((dtb + B)) bs=64K seek=9 count=1 conv=notrunc,fsync status=none
+    write kernel.img $((kernel + $1))
+    write dtb.img $((dtb + $1))
+    write boot.img $((boot + $1))
+    write tf-a.img $((tf_a + $1))
+}
+
+# 純正の側を、もう一方の側へ写す。順番は、同じ理由でwrite_newの逆になる
+copy_stock() {
+    local other=$((1 - stock))
+    write $partition$((tf_a + stock)) $((tf_a + other))
+    write $partition$((boot + stock)) $((boot + other))
+    head -c 512K $partition$((dtb + stock)) >"$file"
+    write "$file" $((dtb + other))
+    write $partition$((kernel + stock)) $((kernel + other))
 }
 
 make_settings() {
@@ -58,63 +100,80 @@ make_settings() {
     fi
 }
 
+# 次の再起動で、指定した側から起動させる。ビットの意味はdocs/boot.mdにある
+next() {
+    devmem 0x0239002C 32 $((0x14 << (1 - $1)))
+    devmem 0x02390028 32 $((0x14 << $1))
+}
+
+start() {
+    echo '再起動する。1分ほどしたら、今と同じアドレスをhttpsで開き、15分以内にログインする'
+    settings | openssl x509 -noout -fingerprint -sha256
+    devmem 0x480d8000 32 0 # 前回のログを消す
+    next "$1"
+    reboot
+}
+
 try() {
     check
-    # 予備側の起動では、ATF、U-Boot、OP-TEEも予備の区画から読まれる
-    for n in 3 5 10; do
-        cmp -s /dev/mmcblk0p$n /dev/mmcblk0p$((n + 1)) ||
-            fail '予備側のブートローダーが純正の写しではない'
-    done
+    ((stock == A)) || fail '純正のシステムが予備側で動いている。常用中ならremoveし、電源を入れ直す'
     if installed; then
         echo '前回の設定を使う'
     else
-        { cmp -s $kernel $kernel_b && cmp -s $dtb $dtb_b; } ||
-            fail '予備側が純正の写しではないので、上書きしない'
-        # 秘密鍵が入るので、フラッシュには残さない
-        umask 077
-        file=$(mktemp -p /run)
-        trap 'rm "$file"' EXIT
         make_settings "$@" >"$file"
         truncate -s 512K "$file"
-        write "$file" $dtb_b 1
+        write "$file" $((dtb + B)) 1
     fi
-    write kernel.img $kernel_b 0
-    write dtb.img $dtb_b 0
+    write_new $B
+    start $B
+}
 
-    echo '再起動する。1分ほどしたら、今と同じアドレスをhttpsで開く'
-    settings | openssl x509 -noout -fingerprint -sha256
-    devmem 0x480d8000 32 0 # 前回のログを消す
-    # 次の1回だけ、予備側から起動させる
-    devmem 0x0239002C 32 0x04
-    devmem 0x02390028 32 0x28
-    reboot
+install() {
+    check
+    # bootとtf-aが動かないと、電源を入れ直しても戻れない。もう一方の側で動いたものだけを書く
+    local other=$((1 - stock))
+    { same tf-a.img $((tf_a + other)) && same boot.img $((boot + other)); } ||
+        fail 'このbootとtf-aは動いたことがない。常用中ならremoveし、tryで確かめる'
+    if ((stock == A)); then
+        cmp -s -n 1 -i $((576 * 1024)):0 $partition$((dtb + B)) <(printf '\1') ||
+            fail 'tryで起動したあと、誰もログインしていない'
+        copy_stock
+    fi
+    write_new $A
+    start $A
+}
+
+remove() {
+    check
+    installed || fail '入っていない'
+    copy_stock
+    write $partition$dtb $((dtb + B)) # 設定が消えるので、最後にする
+    next $A
 }
 
 # カーネルのログは、電源を切らなければメモリーに残る。形式はLinuxのfs/pstore/ram_core.cにある
 log() {
-    [[ $EUID = 0 ]] || fail 'rootで実行する'
     local magic start size
-    umask 077
-    file=$(mktemp -p /run)
-    trap 'rm "$file"' EXIT
     dd if=/dev/mem bs=4K skip=$((0x480d8)) count=16 of="$file" status=none
     read -r magic start size < <(od -An -t u4 -N 12 "$file")
     ((magic == 0x43474244)) || fail 'ログが残っていない'
-    # 一周していれば、書き込み位置から後ろのほうが古い
-    ((size < 64 * 1024 - 12)) || tail -c +$((13 + start)) "$file"
-    head -c $((12 + start)) "$file" | tail -c +13
-}
-
-# 最後にdtb_bを書くと設定が消えて、入っていない状態になる
-remove() {
-    check
-    installed || fail '入っていない'
-    write $kernel $kernel_b 0
-    write $dtb $dtb_b 0
+    {
+        # 一周していれば、書き込み位置から後ろのほうが古い
+        ((size < 64 * 1024 - 12)) || tail -c +$((13 + start)) "$file"
+        head -c $((12 + start)) "$file" | tail -c +13
+    } | LC_ALL=C.UTF-8 sed 's/[[:cntrl:]]//g' # 端末を操作する文字を除く
 }
 
 case "${1-}" in
-try | remove) "$@" ;;
-log) log | LC_ALL=C.UTF-8 sed 's/[[:cntrl:]]//g' ;; # 端末を操作する文字を除く
-*) sed -n '4,6s/^# *//p' install.sh ;;
+try | install | remove | log) ;;
+*)
+    sed -n '4,7s/^# *//p' install.sh
+    exit
+    ;;
 esac
+[[ $EUID = 0 ]] || fail 'rootで実行する'
+# 秘密鍵を書くことがあるので、フラッシュには置かない
+umask 077
+file=$(mktemp -p /run)
+trap 'rm "$file"' EXIT
+"$@"

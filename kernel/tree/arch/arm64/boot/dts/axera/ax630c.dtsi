@@ -45,27 +45,12 @@
 		method = "smc";
 	};
 
-	/*
-	 * TF-AのPSCIには再起動がないので、チップのリセットビットを直接立てる。
-	 * maskがないと、同じ語にあるウォッチドッグのリセット許可まで消える。
-	 */
-	reboot {
-		compatible = "syscon-reboot";
-		regmap = <&common_clk>;
-		offset = <0xa8>;
-		mask = <0x1>;
-		value = <0x1>;
-	};
-
-	/* 純正のデバイスツリーと同じ指定。arm64でもarmv8-timerと同じに扱われる。 */
 	timer {
-		compatible = "arm,armv7-timer";
-		arm,cpu-registers-not-fw-configured;
+		compatible = "arm,armv8-timer";
 		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
 			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
 			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
 			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>;
-		clock-frequency = <24000000>;
 	};
 
 	soc {
@@ -121,6 +106,22 @@
 			reg = <0x0 0x2340000 0x0 0x10000>;
 			#clock-cells = <1>;
 			#reset-cells = <1>;
+		};
+
+		/*
+		 * 次にどちらの側から起動するかを、SPLがここで決める。リセットでは消えない。
+		 * ほかのビットは、起動の途中の記録に使われている。
+		 */
+		gpio@2390024 {
+			compatible = "axera,ax630c-boot-flags";
+			reg = <0x0 0x2390024 0x0 0x4>,
+			      <0x0 0x2390028 0x0 0x4>,
+			      <0x0 0x239002c 0x0 0x4>;
+			reg-names = "dat", "set", "clr";
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-line-names = "", "", "", "boot-b", "boot-a-ok", "boot-b-ok";
+			gpio-reserved-ranges = <0 3>, <6 26>;
 		};
 
 		dphytx: syscon@23f1000 {

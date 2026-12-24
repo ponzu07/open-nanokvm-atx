@@ -14,10 +14,8 @@
 	model = "Sipeed NanoKVM-Pro ATX";
 	compatible = "sipeed,nanokvm-pro-atx", "axera,ax630c";
 
-	/* eMMCの区画表はコマンドラインのmmcblk0にしかないので、番号を固定する。 */
 	aliases {
 		ethernet0 = &gmac;
-		mmc0 = &emmc;
 		serial0 = &uart0;
 	};
 
@@ -68,6 +66,10 @@
 			no-map;
 		};
 
+		/*
+		 * 純正のSPLがOP-TEEを置く。自作のTF-Aは使わないが、純正のTF-Aは
+		 * 読み書きを止めるので、どちらから起動しても動くように空けておく。
+		 */
 		optee@44200000 {
 			reg = <0x0 0x44200000 0x0 0x2000000>;
 			no-map;
@@ -91,7 +93,7 @@
 			mem-type = <1>;
 		};
 
-		/* 以下は映像用。mem=824Mより上にあり、通常のメモリーには入らない。 */
+		/* 以下は映像用。 */
 		venc_framebuf: venc-framebuf@73800000 {
 			reg = <0x0 0x73800000 0x0 0x6000000>;
 			no-map;
@@ -111,11 +113,22 @@
 	};
 };
 
-/*
- * drive-strengthはmAではなく、レジスタに書く4bitの値。
- * VI_D7は電源ボタンの線なので、どのグループにも入れない。
- */
+/* drive-strengthはmAではなく、レジスタに書く4bitの値。 */
 &pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&gpio_pins>;
+
+	/* functionを書かない。GPIOとして要求した時点で切り替わる。 */
+	gpio_pins: gpio-pins {
+		gpio {
+			pins = "VI_D5", "VI_D6", "VI_D7", "TMS", "UART3_RXD",
+			       "EPHY_RSTN", "CDTX_L0N", "CDTX_L0P", "CDTX_L3P";
+			drive-strength = <3>;
+			bias-disable;
+			input-schmitt-disable;
+		};
+	};
+
 	emmc_pins: emmc-pins {
 		emmc-data-cmd {
 			pins = "EMMC_DAT0", "EMMC_DAT1", "EMMC_DAT2",
@@ -185,7 +198,6 @@
 		};
 	};
 
-	/* functionを書かない。GPIOとして要求した時点で切り替わる。 */
 	lt6911_int_pins: lt6911-int-pins {
 		lt6911-int {
 			pins = "EPHY_LED0";
@@ -220,8 +232,8 @@
 
 /*
  * atx-powerとatx-resetはボタン、atx-hdd-ledとatx-power-ledはPCのLED。
- * LEDは点灯中に0が読める。gpio2の10から19の端子はD-PHYの送信側と共用で、
- * 起動ロゴを出したU-Bootが動かしたままにするため、pinctrlが止める。
+ * LEDは点灯中に0が読める。gpio2の10から19の端子はD-PHYの送信側と共用なので、
+ * GPIOにするときに、pinctrlが送信側を止める。
  */
 &gpio0 {
 	gpio-line-names = "", "", "", "", "", "", "", "atx-power";

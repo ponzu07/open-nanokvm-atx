@@ -1,15 +1,16 @@
 //! PID 1。基板の準備をして、映像プログラムとサーバーを見張る。
 //!
-//! 続けられなくなったら基板を再起動する。再起動すると純正のシステムに戻る。
+//! 続けられなくなったら基板を再起動する。
 
 mod dhcp;
 mod media;
 mod net;
+mod slot;
 mod usb;
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, BufReader, Read, Write},
     os::{
         fd::OwnedFd,
         unix::{
@@ -24,8 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
-use common::{EXIT_REBOOT, SETTINGS_HEADER, setting};
+use anyhow::{Context, Result, ensure};
+use common::{SETTINGS_HEADER, request, setting};
+use gpiocdev::find_named_line;
 use rustix::{
     mount::{MountFlags, mount},
     rand::{GetRandomFlags, getrandom},
@@ -34,10 +36,16 @@ use rustix::{
     thread::set_no_new_privs,
 };
 
-/// インストーラーは、予備側のデバイスツリー用区画の後ろ半分に設定を書く。
-const SETTINGS_DEVICE: &str = "/dev/mmcblk0p13";
-const SETTINGS_OFFSET: u64 = 512 * 1024;
+/// インストーラーは、B側のデバイスツリー用区画の後ろ半分に設定を書く。
+const SETTINGS_DEVICE: &str = "/dev/mmcblk0";
+const SETTINGS_OFFSET: u64 = (21248 + 512) * 1024;
 const SETTINGS_SIZE: usize = 64 * 1024;
+
+/// 導入してから一度もログインがないまま、起動からこの時間がたつと、純正に戻る。
+/// ログインがあれば、この時間を過ぎてからの再起動では純正に戻らない。
+const TRIAL: Duration = Duration::from_secs(15 * 60);
+/// サーバーの依頼と同じパイプで、TRIALがたったことを伝える。
+const TRIAL_OVER: u8 = b't';
 
 const VIDEO_USER: u32 = 1;
 const SERVER_USER: u32 = 2;
@@ -62,7 +70,7 @@ fn restart() -> ! {
     }
 }
 
-/// サーバーが再起動を頼んだら戻る。
+/// 再起動するときに戻る。
 fn run() -> Result<()> {
     mount_filesystems()?;
 
@@ -78,7 +86,8 @@ fn run() -> Result<()> {
 
     set_no_new_privs(true)?;
 
-    let settings = read_settings().context("設定を読めない")?;
+    let slot = slot::Slot::current().context("起動した側が分からない")?;
+    let (settings, mut confirmed) = read_settings().context("設定を読めない")?;
     let hostname = setting(&settings, "hostname").context("設定にhostnameがない")?;
     let mac = setting(&settings, "mac")
         .and_then(net::parse_mac)
@@ -89,13 +98,11 @@ fn run() -> Result<()> {
     report("映像", give("/dev/video0", VIDEO_USER));
     report("映像", give("/dev/es_venc", VIDEO_USER));
     report("音声", give("/dev/snd/pcmC0D0c", AUDIO_USER));
-    for device in [
-        "/dev/watchdog0",
-        "/dev/gpiochip0",
-        "/dev/gpiochip1",
-        "/dev/gpiochip2",
-    ] {
-        report("サーバー", give(device, SERVER_USER));
+    report("サーバー", give("/dev/watchdog0", SERVER_USER));
+    // GPIOの番号は、ドライバーの並びで変わる
+    for name in ["atx-power", "atx-reset", "atx-power-led"] {
+        let line = find_named_line(name).context(name);
+        report("ATX", line.and_then(|line| give(line.chip, SERVER_USER)));
     }
 
     let video = listen("/run/video")?;
@@ -127,18 +134,42 @@ fn run() -> Result<()> {
         });
     }
 
-    thread::spawn(move || {
-        let mut command = program("/video", VIDEO_USER);
-        command.stdin(Stdio::from(OwnedFd::from(video)));
-        report("映像", supervise(command));
-    });
-    thread::spawn(move || {
-        let mut command = program("/audio", AUDIO_USER);
-        command.stdin(Stdio::from(OwnedFd::from(audio)));
-        report("音声", supervise(command));
-    });
+    let (requests, sender) = io::pipe()?;
+    let mut timer = sender.try_clone()?;
+    supervise("/video", VIDEO_USER, OwnedFd::from(video).into());
+    supervise("/audio", AUDIO_USER, OwnedFd::from(audio).into());
+    supervise("/server", SERVER_USER, sender.into());
     thread::spawn(move || media::run(&media));
-    supervise(program("/server", SERVER_USER))
+    thread::spawn(move || {
+        thread::sleep(TRIAL);
+        timer.write_all(&[TRIAL_OVER])
+    });
+
+    for request in BufReader::new(requests).bytes() {
+        match request? {
+            request::LOGGED_IN if !confirmed => {
+                report("ログインの記録", confirm());
+                confirmed = true;
+            }
+            TRIAL_OVER if confirmed => slot.keep()?,
+            TRIAL_OVER => {
+                println!("init: 誰もログインしないので、純正に戻る");
+                break;
+            }
+            request::RESTART => {
+                println!("init: 頼まれて再起動する");
+                slot.keep()?;
+                break;
+            }
+            request::STOCK => {
+                println!("init: 頼まれて純正に戻る");
+                slot.leave()?;
+                break;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn mount_filesystems() -> Result<()> {
@@ -155,16 +186,25 @@ fn mount_filesystems() -> Result<()> {
     Ok(())
 }
 
-fn read_settings() -> Result<String> {
-    let mut settings = vec![0; SETTINGS_SIZE];
-    retry(|| File::open(SETTINGS_DEVICE))?.read_exact_at(&mut settings, SETTINGS_OFFSET)?;
-    let end = settings.iter().position(|&byte| byte == 0).unwrap_or(0);
-    settings.truncate(end);
-    let settings = String::from_utf8(settings)?;
-    if settings.lines().next() != Some(SETTINGS_HEADER) {
-        bail!("区画に設定がない");
-    }
-    Ok(settings)
+/// 設定と、導入してからログインがあったかを返す。
+fn read_settings() -> Result<(String, bool)> {
+    let mut data = vec![0; SETTINGS_SIZE + 1];
+    retry(|| File::open(SETTINGS_DEVICE))?.read_exact_at(&mut data, SETTINGS_OFFSET)?;
+    let confirmed = data.pop() == Some(1);
+    data.truncate(data.iter().position(|&byte| byte == 0).unwrap_or(0));
+    let settings = String::from_utf8(data)?;
+    ensure!(
+        settings.lines().next() == Some(SETTINGS_HEADER),
+        "区画に設定がない"
+    );
+    Ok((settings, confirmed))
+}
+
+/// ログインがあったことを、設定のすぐ後ろに記録する。インストーラーが0に戻す。
+fn confirm() -> Result<()> {
+    let device = OpenOptions::new().write(true).open(SETTINGS_DEVICE)?;
+    device.write_all_at(&[1], SETTINGS_OFFSET + SETTINGS_SIZE as u64)?;
+    Ok(device.sync_all()?)
 }
 
 /// 機器の検出はinitの起動後も続くので、見つかるまで待つ。
@@ -198,20 +238,18 @@ fn report(what: &str, result: Result<()>) {
     }
 }
 
-fn program(path: &str, user: u32) -> Command {
+/// 別のユーザーで動かし続ける。終わったら1秒おいて起動し直す。
+/// サーバーが止まり続けたら、ウォッチドッグが基板を再起動する。
+fn supervise(path: &'static str, user: u32, input: Stdio) {
     let mut command = Command::new(path);
-    command.uid(user).gid(user).env_clear().stdin(Stdio::null());
-    command
-}
-
-/// 終わったら1秒おいて起動し直す。サーバーが止まり続けたら、ウォッチドッグが基板を再起動する。
-fn supervise(mut command: Command) -> Result<()> {
-    loop {
-        let status = command.status()?;
-        println!("init: {}: {status}", command.get_program().display());
-        if status.code() == Some(EXIT_REBOOT) {
-            return Ok(());
+    command.uid(user).gid(user).env_clear().stdin(input);
+    thread::spawn(move || {
+        loop {
+            match command.status() {
+                Ok(status) => println!("init: {path}: {status}"),
+                Err(error) => println!("init: {path}: {error}"),
+            }
+            thread::sleep(Duration::from_secs(1));
         }
-        thread::sleep(Duration::from_secs(1));
-    }
+    });
 }

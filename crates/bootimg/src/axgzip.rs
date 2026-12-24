@@ -1,4 +1,4 @@
-//! axgzip形式への圧縮。純正のU-Bootは、カーネルとデバイスツリーをAX630Cの回路(GZIPD)で展開する。
+//! axgzip形式への圧縮。SPLとbootは、イメージをAX630Cの回路(GZIPD)で展開する。
 //! NanoKVM-OS(<https://github.com/dormancygrace/NanoKVM-OS>)のaxpack.pyの移植で、出力も同じになる。
 
 const MIN_MATCH: usize = 3;

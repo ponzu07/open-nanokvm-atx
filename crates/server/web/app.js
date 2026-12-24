@@ -544,7 +544,8 @@ action('capture', '', () => screen.requestPointerLock());
 action('press', '', () => send(2, 0));
 action('hold', 'Force the PC off?', () => send(2, 1));
 action('reset', 'Reset the PC?', () => send(2, 2));
-action('reboot', 'Restart the KVM and go back to the stock system?', () => send(3));
+action('restart', 'Restart the KVM?', () => send(3, 1));
+action('stock', 'Restart the KVM into the stock system?', () => send(3, 2));
 action('log', '', async () => {
   // カーネルは、ASCIIにない文字を1バイトずつ\xNNの形で返す
   const text = await (await fetch('/log')).text();

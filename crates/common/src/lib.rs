@@ -10,8 +10,15 @@ pub fn setting<'a>(settings: &'a str, name: &str) -> Option<&'a str> {
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
 }
 
-/// サーバーがこの終了コードで終わったら、initは基板を再起動する。
-pub const EXIT_REBOOT: i32 = 3;
+/// サーバーがinitに送る、1バイトの依頼。サーバーの標準入力がinitにつながっている。
+pub mod request {
+    /// 誰かがログインした。
+    pub const LOGGED_IN: u8 = 0;
+    /// 今のファームウェアのまま、本体を再起動する。
+    pub const RESTART: u8 = 1;
+    /// 純正のシステムを起動する。
+    pub const STOCK: u8 = 2;
+}
 
 /// 映像プログラムがサーバーへ送る1件の種類。
 ///

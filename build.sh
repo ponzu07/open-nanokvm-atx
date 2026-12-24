@@ -3,54 +3,64 @@
 set -eu
 cd "$(dirname "$0")"
 
-version=6.18.71
-sha256=d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536
-tarball=target/linux-$version.tar.xz
+tf_a_version=2.16.0
+tf_a_sha256=c6b64929bc41877f657699f054cb3ead81c546a1221b691e448e506665eec9dd
+linux_version=6.18.71
+linux_sha256=d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536
 
 if [ "${1-}" != inside ]; then
     podman build -q -t open-nanokvm-atx .
-    # カーネルに入るホスト名と日時を決めておき、同じコミットから同じイメージを作る
+    # イメージに入るホスト名と日時を決めておき、同じコミットから同じイメージを作る
     exec podman run --rm --security-opt label=disable -v "$PWD:/src" -w /src \
         --hostname build -e "KBUILD_BUILD_TIMESTAMP=$(git log -1 --format=%cI)" \
+        -e "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" \
         open-nanokvm-atx ./build.sh inside
 fi
 
-mkdir -p target
-if [ ! -e "$tarball" ]; then
-    curl -fLo "$tarball.part" "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$version.tar.xz"
-    mv "$tarball.part" "$tarball"
-fi
-echo "$sha256  $tarball" | sha256sum -c --quiet
+# 前回の結果が残ると、消したパッチや日付の古いファイルが反映されないので、毎回展開し直す
+unpack() {
+    if [ ! -e "target/$1" ]; then
+        curl -fLo "target/$1.part" "$2"
+        mv "target/$1.part" "target/$1"
+    fi
+    echo "$3  target/$1" | sha256sum -c --quiet
+    rm -rf "target/${1%.tar.*}"
+    tar -xf "target/$1" -C target
+}
 
-export CARGO_HOME="$PWD/target/cargo"
+tf_a=arm-trusted-firmware-$tf_a_version
+linux=linux-$linux_version
+mkdir -p target
+unpack "$tf_a.tar.gz" "https://github.com/ARM-software/arm-trusted-firmware/archive/refs/tags/v$tf_a_version.tar.gz" "$tf_a_sha256"
+unpack "$linux.tar.xz" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$linux.tar.xz" "$linux_sha256"
+export CARGO_HOME="$PWD/target/cargo" CROSS_COMPILE=aarch64-linux-gnu-
+
+cp -a tf-a/plat "target/$tf_a"
+make -s -C "target/$tf_a" -j"$(nproc)" PLAT=ax630c bl31
+
+cargo build --release --locked --target aarch64-unknown-none-softfloat -p boot
+aarch64-linux-gnu-objcopy -O binary target/aarch64-unknown-none-softfloat/release/boot target/boot.bin
+
 cargo build --release --locked --target aarch64-unknown-linux-gnu \
     -p audio -p init -p server -p setup -p video
 
-# 前回の結果が残ると、消したパッチや日付の古いファイルが反映されないので、毎回作り直す
-linux=target/linux-$version
-rm -rf "$linux"
-tar -xf "$tarball" -C target
-cp -a kernel/tree/. "$linux"
-cat kernel/patches/*.patch | patch -d "$linux" -p1 -s
-
-export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-KCONFIG_ALLCONFIG="$PWD/kernel/config" make -s -C "$linux" allnoconfig
-if grep '^CONFIG_' kernel/config | grep -vxFf "$linux/.config"; then
+cp -a kernel/tree/. "target/$linux"
+cat kernel/patches/*.patch | patch -d "target/$linux" -p1 -s
+export ARCH=arm64
+KCONFIG_ALLCONFIG="$PWD/kernel/config" make -s -C "target/$linux" allnoconfig
+if grep '^CONFIG_' kernel/config | grep -vxFf "target/$linux/.config"; then
     echo "依存する設定が足りず、上の設定が消えた" >&2
     exit 1
 fi
-make -s -C "$linux" -j"$(nproc)" Image axera/nanokvm-pro-atx.dtb
+make -s -C "target/$linux" -j"$(nproc)" Image axera/nanokvm-pro-atx.dtb
 
-image=$linux/arch/arm64/boot/Image
-# 純正のU-Bootは0x40200000に展開し、0x44200000からはOP-TEEが使う。
-# 展開後の大きさは、Imageの先頭から16バイト目にある
-if [ "$(od -An -t u8 -j 16 -N 8 "$image")" -gt $((64 << 20)) ]; then
-    echo "カーネルが大きすぎる" >&2
-    exit 1
-fi
+bootimg() {
+    cargo run -q --release --locked -p bootimg -- "$1" "out/$2.img"
+}
 
 mkdir -p out
-cargo run -q --release --locked -p bootimg -- "$image" out/kernel.img
-cargo run -q --release --locked -p bootimg -- \
-    "$linux/arch/arm64/boot/dts/axera/nanokvm-pro-atx.dtb" out/dtb.img
+bootimg "target/$tf_a/build/ax630c/release/bl31.bin" tf-a
+bootimg target/boot.bin boot
+bootimg "target/$linux/arch/arm64/boot/dts/axera/nanokvm-pro-atx.dtb" dtb
+bootimg "target/$linux/arch/arm64/boot/Image" kernel
 cp install.sh target/aarch64-unknown-linux-gnu/release/setup out/

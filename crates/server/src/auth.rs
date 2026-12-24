@@ -2,10 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -23,7 +20,6 @@ pub struct Auth {
     password: Arc<PasswordHash>,
     sessions: Mutex<HashMap<Token, Instant>>,
     turn: Arc<tokio::sync::Mutex<()>>,
-    used: AtomicBool,
 }
 
 pub enum Login {
@@ -39,7 +35,6 @@ impl Auth {
             ),
             sessions: Mutex::default(),
             turn: Arc::default(),
-            used: AtomicBool::new(false),
         })
     }
 
@@ -69,7 +64,6 @@ impl Auth {
 
         let mut token = Token::default();
         getrandom(&mut token, GetRandomFlags::empty())?;
-        self.used.store(true, Ordering::Relaxed);
         let mut sessions = self.sessions();
         if sessions.len() >= MAX_SESSIONS
             && let Some(oldest) = sessions
@@ -91,11 +85,6 @@ impl Auth {
         self.sessions()
             .get(token)
             .is_some_and(|end| Instant::now() < *end)
-    }
-
-    /// 起動してから誰かがログインしたか。
-    pub fn used(&self) -> bool {
-        self.used.load(Ordering::Relaxed)
     }
 
     fn sessions(&self) -> MutexGuard<'_, HashMap<Token, Instant>> {
