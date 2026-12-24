@@ -393,20 +393,17 @@ static int lt6911_probe(struct i2c_client *client)
 		return dev_err_probe(dev, ret, "cannot request IRQ\n");
 
 	/*
-	 * Power-cycle both rails to finish. This is not tidying: it is what
+	 * Power-cycle the bridge to finish. This is not tidying: it is what
 	 * makes the bridge assert its interrupt for whatever is already
 	 * plugged in. The vendor's changelog calls it "0.0.11 - fix no HDMI
 	 * input issue when insmod".
 	 *
-	 * The splitter goes off first and comes back last, exactly as the
-	 * vendor sequences it.
+	 * The vendor does the same to the splitter. The bridge does not need
+	 * that, and the monitor would go dark on every start.
 	 */
-	gpiod_set_value_cansleep(splitter, 0);
 	gpiod_set_value_cansleep(power, 0);
 	msleep(100);
 	gpiod_set_value_cansleep(power, 1);
-	msleep(100);
-	gpiod_set_value_cansleep(splitter, 1);
 
 	dev_info(dev, "ready\n");
 
