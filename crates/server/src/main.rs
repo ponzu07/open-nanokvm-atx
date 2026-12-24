@@ -58,7 +58,7 @@ async fn main() -> Result<()> {
         .map(Arc::new);
     let app = Arc::new(web::App {
         auth: auth::Auth::new(password)?,
-        hid: hid::Hid::new(&root.join("dev/hidg0"), &root.join("dev/hidg1")),
+        hid: hid::Hid::new(&root),
         atx,
         video: video::Video::new(),
     });

@@ -2,11 +2,11 @@
 
 use std::{
     collections::BTreeSet,
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Write},
     mem,
     os::unix::fs::OpenOptionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError,
         mpsc::{Receiver, Sender, channel},
@@ -24,23 +24,40 @@ pub struct Hid {
     keyboard: Mutex<Keyboard>,
     keyboard_reports: Sender<Vec<u8>>,
     mouse_reports: Sender<Vec<u8>>,
+    controllers: PathBuf,
 }
 
 impl Hid {
-    pub fn new(keyboard: &Path, mouse: &Path) -> Self {
+    pub fn new(root: &Path) -> Self {
         let hid = Self {
             keyboard: Mutex::default(),
-            keyboard_reports: writer(keyboard),
-            mouse_reports: writer(mouse),
+            keyboard_reports: writer(&root.join("dev/hidg0")),
+            mouse_reports: writer(&root.join("dev/hidg1")),
+            controllers: root.join("sys/class/udc"),
         };
         hid.key(0, false); // 前のサーバーが異常終了していたら、押したままのキーが残っている
         hid
     }
 
     fn key(&self, key: u8, down: bool) {
+        if down {
+            let _ = self.wake();
+        }
         let mut keyboard = self.keyboard.lock().unwrap_or_else(PoisonError::into_inner);
         keyboard.set(key, down);
         let _ = self.keyboard_reports.send(keyboard.report());
+    }
+
+    /// PCがスリープしていたら起こす。
+    fn wake(&self) -> io::Result<()> {
+        let controller = fs::read_dir(&self.controllers)?
+            .next()
+            .ok_or(io::ErrorKind::NotFound)??
+            .path();
+        if fs::read(controller.join("device/gadget.0/suspended"))? == b"1\n" {
+            fs::write(controller.join("srp"), "1")?;
+        }
+        Ok(())
     }
 }
 

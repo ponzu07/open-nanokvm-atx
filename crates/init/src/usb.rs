@@ -1,8 +1,10 @@
 //! PCに見せるUSBのキーボードとマウス。
 
-use std::{fs, io, path::Path};
+use std::{fs, io, os::unix::fs::chown, path::Path};
 
 use anyhow::{Context, Result};
+
+use crate::SERVER_USER;
 
 /// HID 1.11の付録Bにあるブートキーボード。JISのキーを含む0xE7までのキーコードを受け付ける。
 const KEYBOARD: &[u8] = &[
@@ -44,6 +46,8 @@ pub fn set_up() -> Result<()> {
     write("strings/0x409/manufacturer", b"open-nanokvm-atx")?;
     write("strings/0x409/product", b"KVM")?;
     create(&gadget.join("configs/c.1"))?;
+    // スリープ中のPCを起こせる機器だと伝える
+    write("configs/c.1/bmAttributes", b"0xa0")?;
 
     // BIOSに見分けさせるのはキーボードだけ。ブート用のマウス(2)は相対座標と決まっている
     for (function, boot, report, length) in [
@@ -70,7 +74,9 @@ pub fn set_up() -> Result<()> {
             .ok_or(io::ErrorKind::NotFound)?
     })
     .context("USBコントローラーがない")?;
-    write("UDC", controller.file_name().as_encoded_bytes())
+    write("UDC", controller.file_name().as_encoded_bytes())?;
+    // PCを起こす信号を、サーバーが出せるようにする
+    chown(controller.path().join("srp"), Some(SERVER_USER), None).context("srp")
 }
 
 fn create(directory: &Path) -> Result<()> {
