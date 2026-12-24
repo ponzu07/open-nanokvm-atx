@@ -245,7 +245,7 @@ static int lt6911_get_fps(struct lt6911 *lt, u16 *fps)
 	 * clk is 20 bits and each total is 16, so the products cannot
 	 * overflow u32.
 	 */
-	*fps = (clk * 2000U) / ((u32)htotal * vtotal);
+	*fps = DIV_ROUND_CLOSEST(clk * 2000U, (u32)htotal * vtotal);
 	return *fps ? 0 : -ENODATA;
 }
 
