@@ -20,7 +20,7 @@ use std::{
 
 use anyhow::{Result, bail};
 use capture::Capture;
-use common::{REQUEST_KEY, packet};
+use common::{command, packet};
 use rustix::net::{RecvFlags, recv};
 use vc8000e::{Encoder, Settings};
 
@@ -29,9 +29,6 @@ const HEADER: usize = 5;
 
 /// 今届いている映像の幅、高さ、リフレッシュレート。映像がなければすべて0。
 const MODE: &str = "/sys/bus/i2c/devices/0-002b/mode";
-
-/// キーフレームの間隔(秒)。
-const KEY_INTERVAL: u32 = 2;
 
 fn main() -> Result<()> {
     // 待ち受けのソケットはinitが作り、標準入力で渡す
@@ -49,11 +46,13 @@ fn serve(mut stream: UnixStream) -> Result<()> {
     if stream.read_exact(&mut rate).is_err() {
         return Ok(());
     }
+    stream.set_read_timeout(Some(Duration::from_millis(5)))?;
     let mut server = Server {
         stream,
         connected: true,
         rate: u32::from_le_bytes(rate),
         key: false,
+        ready: true,
     };
     let mut shown = String::new();
     while server.connected {
@@ -87,7 +86,6 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
         stride: capture.stride / 2, // 1画素は2バイト
         fps: mode.fps,
         bitrate: rate * 1000,
-        gop: mode.fps * KEY_INTERVAL,
     })?;
     let inputs = capture
         .buffers()
@@ -101,16 +99,6 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
     let mut packet = Vec::new();
     loop {
         let _ = progress.send(());
-        server.read_commands();
-        if server.rate != rate {
-            rate = server.rate;
-            encoder.set_bitrate(rate * 1000);
-        }
-        if server.key {
-            server.key = false;
-            encoder.request_keyframe();
-        }
-
         let Some(index) = capture.newest(Duration::from_millis(200))? else {
             // 途切れると、始め直すまで届かないことがある
             if checked.is_some() || mode.has_changed() {
@@ -121,12 +109,27 @@ fn encode(mode: Mode, server: &mut Server) -> Result<()> {
             }
             continue;
         };
-        packet.clear();
-        packet.resize(HEADER, 0);
-        let key = encoder.encode(&inputs[index], &mut packet)?;
+        server.read_commands();
+        if !server.connected {
+            return Ok(());
+        }
+        if server.rate != rate {
+            rate = server.rate;
+            encoder.set_bitrate(rate * 1000);
+        }
+        if server.key {
+            server.key = false;
+            encoder.request_keyframe();
+        }
+        if server.ready {
+            packet.clear();
+            packet.resize(HEADER, 0);
+            let key = encoder.encode(&inputs[index], &mut packet)?;
+            server.ready = false;
+            packet[4] = if key { packet::KEY } else { packet::DELTA };
+            server.send(&mut packet)?;
+        }
         capture.give_back(index)?;
-        packet[4] = if key { packet::KEY } else { packet::DELTA };
-        server.send(&mut packet)?;
 
         if checked.is_none_or(|time| time.elapsed() > Duration::from_secs(1)) {
             checked = Some(Instant::now());
@@ -158,7 +161,10 @@ struct Server {
     connected: bool,
     /// ビットレート(kbit/s)。
     rate: u32,
+    /// キーフレームを頼まれた。
     key: bool,
+    /// 次のフレームを頼まれた。
+    ready: bool,
 }
 
 impl Server {
@@ -177,13 +183,27 @@ impl Server {
         self.send(&mut packet)
     }
 
-    /// 届いている指示を読む。
+    /// 届いている指示を読む。次のフレームをまだ頼まれていなければ、少しだけ待つ。
     fn read_commands(&mut self) {
         let mut command = [0; 4];
-        // 送る側は4バイトずつ書くので、途中で切れて届くことはない
-        while let Ok((4, _)) = recv(&self.stream, &mut command, RecvFlags::DONTWAIT) {
+        loop {
+            let flags = if self.ready {
+                RecvFlags::DONTWAIT
+            } else {
+                RecvFlags::empty()
+            };
+            // 送る側は4バイトずつ書くので、途中で切れて届くことはない
+            match recv(&self.stream, &mut command, flags) {
+                Ok((4, _)) => {}
+                Ok(_) => {
+                    self.connected = false;
+                    return;
+                }
+                Err(_) => return,
+            }
             match u32::from_le_bytes(command) {
-                REQUEST_KEY => self.key = true,
+                command::KEY => self.key = true,
+                command::NEXT => self.ready = true,
                 rate => self.rate = rate,
             }
         }

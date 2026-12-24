@@ -8,8 +8,10 @@ pub const SLICE: u32 = 0x28;
 
 /// 符号化する1フレーム
 pub struct Frame {
-    /// GOPの中での番号。0はIDR、ほかはP
-    pub number: u32,
+    /// IDRならtrue、Pならfalse
+    pub key: bool,
+    /// IDRから数えた番号。スライスヘッダーでは16ビットなので、65536枚で0に戻る
+    pub number: u16,
     /// 16から51まで
     pub qp: u32,
     /// PPSに書いたQP。qpとの差は、回路がスライスヘッダーに書く
@@ -103,8 +105,8 @@ impl Layout {
 
     /// レジスターの設定。添字がレジスターの番号で、0は使わない。
     fn registers(&self, memory: u32, input: u32, frame: &Frame) -> [u32; 512] {
-        let idr = frame.number == 0;
-        let now = (frame.number % 2) as usize;
+        let idr = frame.key;
+        let now = usize::from(frame.number % 2);
         let before = 1 - now;
         // 端のMBのうち、画像からはみ出す画素数
         let right = self.mb_width * 16 - self.width;
@@ -139,8 +141,8 @@ impl Layout {
         }
 
         // スライスヘッダーのframe_numとpic_order_cnt_lsb
-        r[11] = frame.number;
-        r[192] = frame.number;
+        r[11] = frame.number.into();
+        r[192] = frame.number.into();
 
         r[8] = memory + SLICE;
         r[9] = self.slice_limit;
@@ -264,8 +266,10 @@ mod tests {
             let mut field = || cells.next().unwrap().parse().unwrap();
             let (width, height) = (field(), field());
             let layout = Layout::new(width, height, width);
+            let number = field() as u16;
             let frame = Frame {
-                number: field(),
+                key: number == 0,
+                number,
                 qp: field(),
                 init_qp: field(),
             };
@@ -278,7 +282,7 @@ mod tests {
                 let differs = ADDRESSES.contains(&register)
                     || kind == "cbr" && RATE_CONTROL.contains(&register)
                     // 純正は、Pフレームではここに前のフレームの結果を残している
-                    || frame.number > 0 && register == 105;
+                    || !frame.key && register == 105;
                 if !differs {
                     let (ours, vendor) = (ours[register], vendor[register]);
                     assert_eq!(ours, vendor, "{name}: レジスター{register}");
@@ -286,7 +290,7 @@ mod tests {
             }
 
             assert_eq!(ours[62] - ours[60], vendor[62] - vendor[60], "{name}");
-            if frame.number == 0 {
+            if frame.key {
                 idr = (ours, vendor);
                 continue;
             }
@@ -305,6 +309,7 @@ mod tests {
     #[test]
     fn keeps_the_words_the_driver_fills_in() {
         let frame = Frame {
+            key: true,
             number: 0,
             qp: 32,
             init_qp: 32,

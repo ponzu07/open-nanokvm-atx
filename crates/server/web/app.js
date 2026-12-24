@@ -87,34 +87,52 @@ $('login').addEventListener('submit', async (event) => {
 const context = screen.getContext('2d', { alpha: false, desynchronized: true });
 let decoder;
 let codec;
+let asked = 0; // 最後にキーフレームを頼んだ時刻
 let problem = window.VideoDecoder ? '' : 'this browser has no WebCodecs'; // 再生できない理由
 
 function decode(data, key) {
-  if (key && window.VideoDecoder) {
-    if (decoder?.decodeQueueSize > 10) decoder.close(); // 追いつかなければ、溜まった分を捨ててここから始める
+  if (!window.VideoDecoder) return;
+  const late = decoder?.decodeQueueSize > 10;
+  if (key) {
+    if (late) decoder.close(); // 溜まった分を捨てて、ここから始める
     // SPSの先頭3バイトがプロファイルとレベルを表す
     const sps = data.findIndex((_, i) => data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 31) === 7);
     const next = `avc1.${[...data.subarray(sps + 4, sps + 7)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
     if (decoder?.state !== 'configured' || next !== codec) {
       if (decoder?.state === 'configured') decoder.close();
       codec = next;
-      // 失敗して閉じたデコーダーは、次のキーフレームで作り直す
-      decoder = new VideoDecoder({ output: draw, error: ({ message }) => (problem = `cannot play the video: ${message}`) });
+      decoder = new VideoDecoder({ output: show, error: ({ message }) => (problem = `cannot play the video: ${message}`) });
       decoder.configure({ codec, optimizeForLatency: true });
     }
+  } else if ((late || decoder?.state !== 'configured') && performance.now() > asked + 2000) {
+    // 大きく遅れたか、失敗して閉じている。キーフレームは頼まないと来ない
+    asked = performance.now();
+    send(5);
   }
   if (decoder?.state !== 'configured') return;
   decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: performance.now() * 1000, data }));
 }
 
-function draw(frame) {
+let latest; // これから描くフレーム
+
+function show(frame) {
   problem = '';
-  if (screen.width !== frame.displayWidth || screen.height !== frame.displayHeight) {
-    screen.width = frame.displayWidth;
-    screen.height = frame.displayHeight;
+  // 復号が追いつかず溜まってきたら、次を待ってもらう(20ミリ秒単位)
+  if (decoder.decodeQueueSize > 1) send(6, Math.min((decoder.decodeQueueSize - 1) ** 2, 50));
+  // すぐには描かない。描くのが追いつかず溜まっていれば、いちばん新しいものだけを描く
+  if (latest) latest.close();
+  else setTimeout(draw);
+  latest = frame;
+}
+
+function draw() {
+  if (screen.width !== latest.displayWidth || screen.height !== latest.displayHeight) {
+    screen.width = latest.displayWidth;
+    screen.height = latest.displayHeight;
   }
-  context.drawImage(frame, 0, 0);
-  frame.close();
+  context.drawImage(latest, 0, 0);
+  latest.close();
+  latest = undefined;
 }
 
 // 音声

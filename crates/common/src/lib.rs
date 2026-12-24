@@ -33,9 +33,13 @@ pub mod packet {
     pub const KEY: u8 = 2;
 }
 
-/// サーバーが映像プログラムへ送る指示(u32、リトルエンディアン)のうち、単独で復号できるフレームの要求。
-/// ほかの値はビットレート(kbit/s)を表す。
-pub const REQUEST_KEY: u32 = 0;
+/// サーバーが映像プログラムへ送る指示(u32、リトルエンディアン)。ほかの値はビットレート(kbit/s)を表す。
+pub mod command {
+    /// 次のフレームを、単独で復号できるものにする。
+    pub const KEY: u32 = 0;
+    /// 次のフレームを送る。最初の1枚のほかは、これが届くまで送らない。
+    pub const NEXT: u32 = 1;
+}
 
 #[cfg(test)]
 mod tests {

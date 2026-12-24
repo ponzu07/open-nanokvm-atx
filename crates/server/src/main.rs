@@ -7,6 +7,7 @@ mod atx;
 mod audio;
 mod auth;
 mod hid;
+mod line;
 mod media;
 mod video;
 mod web;

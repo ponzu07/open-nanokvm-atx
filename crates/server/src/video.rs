@@ -3,159 +3,333 @@
 use std::{
     io,
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
     time::Duration,
 };
 
 use axum::body::Bytes;
-use common::{REQUEST_KEY, packet};
+use common::{command, packet};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
-    sync::{Notify, broadcast},
-    time::{interval, sleep, timeout},
+    sync::{
+        Notify,
+        broadcast::{self, Receiver, Sender},
+    },
+    time::{Instant, interval, sleep, sleep_until, timeout},
 };
 
-/// これ以上遅れた相手には、途中を飛ばして次のキーフレームから送る。
-const MAX_DELAY: usize = 32;
-const MAX_PACKET: usize = 8 << 20;
+/// 全員が受け取ってから次を配るので、溜まるのは失敗を伝えるときだけ。
+const QUEUE: usize = 4;
+/// これより長く受け取らない人がいたら、残りの人だけで続ける。
+const PATIENCE: Duration = Duration::from_secs(2);
+const MAX_PACKET: u32 = 8 << 20;
 
-/// ビットレート(kbit/s)。遅れる相手がいれば下げ、いなければ少しずつ上げる。
+/// ビットレート(kbit/s)。送信が詰まれば下げ、使い切っていれば少しずつ上げる。
 const MIN_RATE: u32 = 500;
 const START_RATE: u32 = 8_000;
 const MAX_RATE: u32 = 20_000;
+/// ビットレートを見直す間隔(ミリ秒)。
+const TICK: u32 = 250;
 
 pub struct Video {
-    packets: broadcast::Sender<Bytes>,
+    /// 今見ている人の全員。誰かを置いていくときは、新しいものに替える。
+    viewers: Mutex<Sender<Bytes>>,
     key: Notify,
-    delayed: AtomicBool,
+    /// 誰かが1件を送り終えて、次を受け取った。
+    taken: Notify,
+    /// この時刻まで、次を頼まない。
+    rest: Mutex<Instant>,
 }
 
 impl Video {
     pub fn new() -> Self {
         Self {
-            packets: broadcast::channel(MAX_DELAY).0,
+            viewers: Mutex::new(broadcast::channel(QUEUE).0),
             key: Notify::new(),
-            delayed: AtomicBool::new(false),
+            taken: Notify::new(),
+            rest: Mutex::new(Instant::now()),
         }
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Bytes> {
-        self.key.notify_one();
-        self.packets.subscribe()
+    pub fn watch(&self) -> Viewer<'_> {
+        let packets = self.viewers().subscribe();
+        self.request_key();
+        Viewer {
+            video: self,
+            packets,
+            decodable: false,
+        }
     }
 
-    /// 見る側が遅れて、途中を飛ばした。
-    pub fn fell_behind(&self) {
-        self.delayed.store(true, Ordering::Relaxed);
+    pub fn request_key(&self) {
         self.key.notify_one();
+    }
+
+    /// 見る人の復号が追いつくように、次のフレームを頼むのを待つ。
+    pub fn pause(&self, time: Duration) {
+        *self.rest.lock().unwrap() = Instant::now() + time;
+    }
+
+    fn viewers(&self) -> Sender<Bytes> {
+        self.viewers.lock().unwrap().clone()
     }
 
     /// 見る人がいる間だけ映像プログラムにつなぐ。つなぐと取り込みが始まる。
     pub async fn run(&self, path: &Path) -> ! {
+        let mut rate = START_RATE;
         loop {
-            if self.packets.receiver_count() == 0 {
+            let viewers = self.viewers();
+            if viewers.receiver_count() == 0 {
                 sleep(Duration::from_millis(100)).await;
                 continue;
             }
-            if let Err(error) = self.relay(path).await {
-                println!("server: 映像: {error}");
-                let mut status = vec![packet::STATUS];
-                status.extend(b"video program is not responding");
-                let _ = self.packets.send(status.into());
-                sleep(Duration::from_secs(1)).await;
+            match self.relay(path, &viewers, rate).await {
+                Ok(next) => rate = next,
+                Err(error) => {
+                    println!("server: 映像: {error}");
+                    let mut status = vec![packet::STATUS];
+                    status.extend(b"video program is not responding");
+                    let _ = viewers.send(status.into());
+                    sleep(Duration::from_secs(1)).await;
+                }
             }
         }
     }
 
-    async fn relay(&self, path: &Path) -> io::Result<()> {
+    /// 次につなぐときのビットレートを返す。
+    async fn relay(&self, path: &Path, viewers: &Sender<Bytes>, mut rate: u32) -> io::Result<u32> {
         let (mut input, mut output) = UnixStream::connect(path).await?.into_split();
+        let next = Notify::new();
+        // 前に見直してから届いたバイト数と、送り終わるのを待ったミリ秒数
+        let (received, waited) = (AtomicU32::new(0), AtomicU32::new(0));
         let receive = async {
-            while self.packets.receiver_count() > 0 {
-                timeout(Duration::from_secs(5), forward(&mut input, &self.packets)).await??;
-            }
-            Ok(())
-        };
-        let control = async {
-            let mut rate = START_RATE;
-            output.write_u32_le(rate).await?;
-            let mut tick = interval(Duration::from_secs(1));
-            tick.tick().await;
-            loop {
-                tokio::select! {
-                    () = self.key.notified() => {
-                        if self.delayed.swap(false, Ordering::Relaxed) {
-                            rate = (rate / 2).max(MIN_RATE);
-                            output.write_u32_le(rate).await?;
-                        }
-                        output.write_u32_le(REQUEST_KEY).await?;
+            while viewers.receiver_count() > 0 {
+                let packet = forward(&mut input, viewers);
+                let packet = timeout(Duration::from_secs(5), packet).await??;
+                received.fetch_add(packet.len() as u32, Relaxed);
+
+                // 送り終わってから次を頼むので、回線が遅くても古い映像が溜まらない
+                let start = Instant::now();
+                while !viewers.is_empty() {
+                    if start.elapsed() > PATIENCE && viewers.receiver_count() > 1 {
+                        *self.viewers.lock().unwrap() = broadcast::channel(QUEUE).0;
+                        return Ok::<_, io::Error>(true);
                     }
-                    _ = tick.tick() => {
-                        rate = (rate + rate / 32).min(MAX_RATE);
-                        output.write_u32_le(rate).await?;
-                    }
+                    // 見るのをやめた人がいても知らせは来ないので、ときどき確かめ直す
+                    let _ = timeout(Duration::from_millis(50), self.taken.notified()).await;
+                }
+                waited.fetch_add(start.elapsed().as_millis() as u32, Relaxed);
+                if packet[0] != packet::STATUS {
+                    let rest = *self.rest.lock().unwrap();
+                    sleep_until(rest).await;
+                    next.notify_one();
                 }
             }
+            Ok(false)
         };
-        tokio::select! {
+        let control = async {
+            output.write_u32_le(rate).await?;
+            let mut tick = interval(Duration::from_millis(TICK.into()));
+            tick.tick().await;
+            loop {
+                let command = tokio::select! {
+                    () = self.key.notified() => command::KEY,
+                    () = next.notified() => command::NEXT,
+                    _ = tick.tick() => {
+                        rate = next_rate(rate, received.swap(0, Relaxed), waited.swap(0, Relaxed));
+                        rate
+                    }
+                };
+                output.write_u32_le(command).await?;
+            }
+        };
+        let left_behind = tokio::select! {
             result = receive => result,
             result = control => result,
+        }?;
+        // 置いていった人も、小さいキーフレームなら間に合うかもしれない
+        Ok(if left_behind {
+            (rate / 4).max(MIN_RATE)
+        } else {
+            START_RATE
+        })
+    }
+}
+
+/// 見る人1人分の受け取り口。
+pub struct Viewer<'a> {
+    video: &'a Video,
+    packets: Receiver<Bytes>,
+    /// キーフレームを受け取り、続きを復号できる。
+    decodable: bool,
+}
+
+impl Viewer<'_> {
+    /// 次に送る1件を待つ。
+    pub async fn next(&mut self) -> Bytes {
+        loop {
+            let Ok(packet) = self.packets.recv().await else {
+                // 遅れて置いていかれたので、見始めるところからやり直す
+                *self = self.video.watch();
+                continue;
+            };
+            self.video.taken.notify_one();
+            self.decodable |= packet[0] == packet::KEY;
+            if self.decodable || packet[0] != packet::DELTA {
+                return packet;
+            }
         }
     }
 }
 
-/// 1件を受け取って、全員に配る。先頭のu32(リトルエンディアン)が続きの長さを表す。
+/// 直前の`TICK`の間に送ったバイト数と、送り終わるのを待ったミリ秒数から、次のビットレートを決める。
+fn next_rate(rate: u32, bytes: u32, waited: u32) -> u32 {
+    let next = if waited > TICK / 4 {
+        rate - rate / 4
+    } else if 8 * bytes / TICK > rate / 2 {
+        rate + rate / 8
+    } else {
+        rate // 画面が止まっている間は、回線の余裕が分からない
+    };
+    next.clamp(MIN_RATE, MAX_RATE)
+}
+
+/// 1件を受け取って全員に配り、それを返す。先頭のu32(リトルエンディアン)が続きの長さを表す。
 pub async fn forward(
     input: &mut (impl AsyncRead + Unpin),
-    packets: &broadcast::Sender<Bytes>,
-) -> io::Result<()> {
-    let length = input.read_u32_le().await? as usize;
+    packets: &Sender<Bytes>,
+) -> io::Result<Bytes> {
+    let length = input.read_u32_le().await?;
     if !(1..=MAX_PACKET).contains(&length) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut packet = vec![0; length];
+    let mut packet = vec![0; length as usize];
     input.read_exact(&mut packet).await?;
-    let _ = packets.send(packet.into());
-    Ok(())
+    let packet = Bytes::from(packet);
+    let _ = packets.send(packet.clone());
+    Ok(packet)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use tokio::net::UnixListener;
 
     use super::*;
 
-    #[tokio::test]
-    async fn relays_while_someone_watches() {
-        let path = std::env::temp_dir().join(format!("video-test-{}", std::process::id()));
+    /// KEYかNEXTが届くまで、ビットレートを読み飛ばす。
+    async fn request(socket: &mut UnixStream) -> u32 {
+        loop {
+            let command = socket.read_u32_le().await.unwrap();
+            if command < MIN_RATE {
+                return command;
+            }
+        }
+    }
+
+    fn listen(name: &str) -> (PathBuf, UnixListener) {
+        let path = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
         let listener = UnixListener::bind(&path).unwrap();
+        (path, listener)
+    }
+
+    #[tokio::test]
+    async fn leaves_a_silent_viewer_behind() {
+        let (path, listener) = listen("silent");
+        let frame = [2, 0, 0, 0, packet::KEY, 9];
         let video = Video::new();
-        let mut viewer = video.subscribe();
+        let _silent = video.watch();
+        let mut viewer = video.watch();
         let program = async {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            assert_eq!(socket.read_u32_le().await.unwrap(), START_RATE);
-            assert_eq!(socket.read_u32_le().await.unwrap(), REQUEST_KEY);
-            socket
-                .write_all(&[2, 0, 0, 0, packet::KEY, 9])
-                .await
-                .unwrap();
-            assert_eq!(viewer.recv().await.unwrap(), [packet::KEY, 9][..]);
-
-            video.fell_behind();
-            assert_eq!(socket.read_u32_le().await.unwrap(), START_RATE / 2);
-            assert_eq!(socket.read_u32_le().await.unwrap(), REQUEST_KEY);
-
-            drop(viewer);
-            socket
-                .write_all(&[2, 0, 0, 0, packet::DELTA, 9])
-                .await
-                .unwrap();
-            assert!(socket.read_u32_le().await.is_err());
+            let (mut first, _) = listener.accept().await.unwrap();
+            first.write_all(&frame).await.unwrap();
+            assert_eq!(viewer.next().await, frame[4..]);
+            let again = async {
+                let (mut second, _) = listener.accept().await.unwrap();
+                assert_eq!(second.read_u32_le().await.unwrap(), START_RATE / 4);
+                assert_eq!(request(&mut second).await, command::KEY);
+                second.write_all(&frame).await.unwrap();
+                assert_eq!(request(&mut second).await, command::NEXT);
+            };
+            let (packet, ()) = tokio::join!(viewer.next(), again);
+            assert_eq!(packet, frame[4..]);
         };
         tokio::select! {
             () = program => {}
             _ = video.run(&path) => {}
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn asks_for_the_next_frame_after_sending_one() {
+        let (path, listener) = listen("pace");
+        let video = Video::new();
+        let mut viewer = video.watch();
+        let program = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert_eq!(socket.read_u32_le().await.unwrap(), START_RATE);
+            assert_eq!(request(&mut socket).await, command::KEY);
+
+            let status = [2, 0, 0, 0, packet::STATUS, 9];
+            socket.write_all(&status).await.unwrap();
+            assert_eq!(viewer.next().await, status[4..]);
+            let frame = [2, 0, 0, 0, packet::KEY, 9];
+            socket.write_all(&frame).await.unwrap();
+            let early = timeout(Duration::from_millis(300), request(&mut socket)).await;
+            assert!(early.is_err(), "asked before the frame was taken");
+            assert_eq!(viewer.next().await, frame[4..]);
+            assert_eq!(request(&mut socket).await, command::NEXT);
+            while socket.read_u32_le().await.unwrap() == START_RATE {}
+
+            drop(viewer);
+            socket.write_all(&frame).await.unwrap();
+            while socket.read_u32_le().await.is_ok() {}
+        };
+        tokio::select! {
+            () = program => {}
+            _ = video.run(&path) => {}
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn skips_to_a_key_frame_when_too_late() {
+        let video = Video::new();
+        let mut viewer = video.watch();
+        video.key.notified().await;
+        let viewers = video.viewers();
+        let send = |kind, number| viewers.send(vec![kind, number].into()).unwrap();
+        send(packet::DELTA, 1);
+        send(packet::KEY, 2);
+        send(packet::DELTA, 3);
+        assert_eq!(viewer.next().await, [packet::KEY, 2][..]);
+        assert_eq!(viewer.next().await, [packet::DELTA, 3][..]);
+
+        for _ in 0..=QUEUE {
+            send(packet::DELTA, 4);
+        }
+        let program = async {
+            video.key.notified().await;
+            send(packet::DELTA, 5);
+            send(packet::KEY, 6);
+        };
+        let (packet, ()) = tokio::join!(viewer.next(), program);
+        assert_eq!(packet, [packet::KEY, 6][..]);
+    }
+
+    #[test]
+    fn adjusts_the_rate_to_the_line() {
+        let bytes = |kbits: u32| kbits * TICK / 8;
+        assert_eq!(next_rate(8000, bytes(1000), 0), 8000);
+        assert_eq!(next_rate(8000, bytes(7000), 0), 9000);
+        assert_eq!(next_rate(8000, bytes(7000), TICK), 6000);
+        assert_eq!(next_rate(MAX_RATE, bytes(MAX_RATE), 0), MAX_RATE);
+        assert_eq!(next_rate(MIN_RATE, 0, TICK), MIN_RATE);
     }
 }

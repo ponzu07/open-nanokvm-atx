@@ -19,13 +19,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use common::{packet, request};
+use common::request;
 use futures_util::{SinkExt, StreamExt};
 use rustix::fs::{Mode, OFlags, open};
 use tokio::{
-    sync::broadcast::error::RecvError,
+    sync::{broadcast::error::RecvError, watch},
     task::spawn_blocking,
-    time::{interval, timeout},
+    time::{Instant, interval, timeout},
 };
 
 use crate::{
@@ -33,6 +33,7 @@ use crate::{
     audio::Audio,
     auth::{self, Auth, Login, Token},
     hid::{Hid, Operator},
+    line::Line,
     media::{MAX_READ, Media},
     video::Video,
 };
@@ -249,42 +250,41 @@ async fn connect(
 
 async fn serve(socket: WebSocket, app: &Arc<App>, token: &Token) {
     let (mut sender, mut receiver) = socket.split();
-    let mut packets = app.video.subscribe();
+    let mut viewer = app.video.watch();
+    // 回線の遅れを測るために、1件ごとに、送った時刻を入れたPingを続ける。ブラウザーは同じ中身を返す
+    let start = Instant::now();
+    let now = || start.elapsed().as_millis() as u32;
+    let (arrived, mut arrivals) = watch::channel(0);
 
     let send = async {
         let mut tick = interval(Duration::from_secs(1));
-        let mut decodable = false;
+        let mut line = Line::new();
         loop {
+            let ready = line.is_ready();
             let message = tokio::select! {
-                packet = packets.recv() => match packet {
-                    Ok(packet) => {
-                        decodable |= packet[0] == packet::KEY;
-                        if packet[0] == packet::DELTA && !decodable {
-                            continue;
-                        }
-                        packet
-                    }
-                    Err(RecvError::Lagged(_)) => {
-                        packets = packets.resubscribe();
-                        decodable = false;
-                        app.video.fell_behind();
-                        continue;
-                    }
-                    Err(RecvError::Closed) => return,
-                },
+                packet = viewer.next(), if ready => Some(packet),
+                _ = arrivals.changed() => {
+                    line.arrived(*arrivals.borrow(), now());
+                    continue;
+                }
                 _ = tick.tick() => {
-                    if !app.auth.valid(token) || sender.send(Message::Ping(Bytes::new())).await.is_err() {
-                        return;
+                    if !app.auth.valid(token) {
+                        return Ok::<_, axum::Error>(());
                     }
-                    let Some(Ok([power, disk])) = app.atx.as_ref().map(|atx| atx.leds()) else {
+                    if !ready {
                         continue;
-                    };
-                    vec![LEDS, power.into(), disk.into()].into()
+                    }
+                    let leds = app.atx.as_ref().and_then(|atx| atx.leds().ok());
+                    leds.map(|[power, disk]| vec![LEDS, power.into(), disk.into()].into())
                 }
             };
-            if sender.send(Message::Binary(message)).await.is_err() {
-                return;
+            if let Some(message) = message {
+                sender.send(Message::Binary(message)).await?;
             }
+            let sent = now();
+            line.sent(sent);
+            let time = Bytes::copy_from_slice(&sent.to_le_bytes());
+            sender.send(Message::Ping(time)).await?;
         }
     };
 
@@ -295,8 +295,14 @@ async fn serve(socket: WebSocket, app: &Arc<App>, token: &Token) {
             match timeout(Duration::from_secs(5), receiver.next()).await {
                 Ok(Some(Ok(message))) if app.auth.valid(token) => {
                     silence = 0;
-                    if let Message::Binary(message) = message {
-                        operate(app, &mut operator, &message);
+                    match message {
+                        Message::Binary(message) => operate(app, &mut operator, &message),
+                        Message::Pong(time) => {
+                            if let Ok(time) = time[..].try_into() {
+                                arrived.send_replace(u32::from_le_bytes(time));
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 Ok(_) => return,
@@ -310,7 +316,7 @@ async fn serve(socket: WebSocket, app: &Arc<App>, token: &Token) {
     };
 
     tokio::select! {
-        () = send => {}
+        _ = send => {}
         () = receive => {}
     }
 }
@@ -378,6 +384,8 @@ fn operate(app: &Arc<App>, operator: &mut Operator, message: &[u8]) {
             press(app, button);
         }
         [3, request @ (request::RESTART | request::STOCK)] => app.ask_init(request),
+        [5] => app.video.request_key(),
+        [6, time] => app.video.pause(Duration::from_millis(20) * time.into()),
         _ => {}
     }
 }
