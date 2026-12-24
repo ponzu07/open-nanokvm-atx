@@ -6,7 +6,7 @@ Unofficial firmware for the Sipeed NanoKVM-Pro **ATX** (the PCIe bracket model).
 
 It is Linux 6.18 and three small Rust programs. It boots once from the spare slot and runs from RAM, so a reboot brings the stock system back. There is no shell, SSH or cloud service.
 
-**Tested on one device: booting, keyboard and mouse, video encoding and streaming. HDMI input and the ATX buttons are not tested on hardware yet.**
+**Tested on one device: booting, HDMI input from 640x480 to 2560x1440, keyboard and mouse, streaming. The ATX buttons are not tested on hardware yet.**
 
 - H.264 video in the browser, only while someone is watching
 - Keyboard and mouse, with US and JIS on-screen keyboards and text input from phones
@@ -33,7 +33,7 @@ It asks for a new password (8+ characters), prints the certificate fingerprint a
 
 ## TODO
 
-- [ ] Test HDMI input and the ATX buttons on hardware
+- [ ] Test the ATX buttons on hardware
 - [ ] Permanent installation
 - [ ] Relative mouse mode
 - [ ] Virtual media
