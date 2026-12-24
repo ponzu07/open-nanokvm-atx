@@ -30,6 +30,7 @@ use common::{SETTINGS_HEADER, request, setting};
 use gpiocdev::find_named_line;
 use rustix::{
     mount::{MountFlags, mount},
+    process::{Pid, Signal, kill_process_group},
     rand::{GetRandomFlags, getrandom},
     stdio::{dup2_stderr, dup2_stdout},
     system::{RebootCommand, reboot},
@@ -41,11 +42,14 @@ const SETTINGS_DEVICE: &str = "/dev/mmcblk0";
 const SETTINGS_OFFSET: u64 = (21248 + 512) * 1024;
 const SETTINGS_SIZE: usize = 64 * 1024;
 
-/// 導入してから一度もログインがないまま、起動からこの時間がたつと、純正に戻る。
-/// ログインがあれば、この時間を過ぎてからの再起動では純正に戻らない。
+/// 起動からこの時間がたったとき、導入してから一度もログインがないか、
+/// 起動してから一度もLANにつながっていなければ、純正に戻る。
+/// 戻らなければ、このあとの再起動でも純正には移らない。
 const TRIAL: Duration = Duration::from_secs(15 * 60);
 /// サーバーの依頼と同じパイプで、TRIALがたったことを伝える。
 const TRIAL_OVER: u8 = b't';
+
+const NETWORK: &str = "eth0";
 
 const VIDEO_USER: u32 = 1;
 const SERVER_USER: u32 = 2;
@@ -64,6 +68,10 @@ fn main() {
 }
 
 fn restart() -> ! {
+    // カーネルが止まりきれずに固まったら、ウォッチドッグに再起動させる。
+    // 起動し直したサーバーも含めて、書き込み続けるものを残さない
+    let _ = fs::remove_file("/dev/watchdog0");
+    let _ = kill_process_group(Pid::INIT, Signal::KILL); // initのほかのすべて
     let _ = reboot(RebootCommand::Restart);
     loop {
         thread::park();
@@ -119,7 +127,7 @@ fn run() -> Result<()> {
     fs::write("/proc/sys/net/ipv4/ip_unprivileged_port_start", "443")?;
     // 遅い回線で古い映像が溜まらないように、送信待ちを短く保つ
     fs::write("/proc/sys/net/ipv4/tcp_notsent_lowat", "32768")?;
-    let interface = retry(|| net::Interface::open("eth0", mac)).context("eth0を使えない")?;
+    let interface = retry(|| net::Interface::open(NETWORK, mac)).context("eth0を使えない")?;
     if let Some(address) = setting(&settings, "address") {
         let address = net::parse_address(address).context("設定のaddressの形が違う")?;
         interface
@@ -151,9 +159,9 @@ fn run() -> Result<()> {
                 report("ログインの記録", confirm());
                 confirmed = true;
             }
-            TRIAL_OVER if confirmed => slot.keep()?,
+            TRIAL_OVER if confirmed && net::has_connected(NETWORK) => slot.keep()?,
             TRIAL_OVER => {
-                println!("init: 誰もログインしないので、純正に戻る");
+                println!("init: ログインがないか、LANにつながらないので、純正に戻る");
                 break;
             }
             request::RESTART => {

@@ -12,4 +12,4 @@ anyhow = "1"
 common = { path = "../common" }
 gpiocdev = "0.8"
 libc = "0.2"
-rustix = { version = "1", features = ["mount", "rand", "stdio", "system", "thread"] }
+rustix = { version = "1", features = ["mount", "process", "rand", "stdio", "system", "thread"] }

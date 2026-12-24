@@ -35,6 +35,11 @@ pub fn parse_address(text: &str) -> Option<Address> {
     })
 }
 
+/// 起動してから一度でも、相手につながったか。
+pub fn has_connected(name: &str) -> bool {
+    fs::read(format!("/sys/class/net/{name}/carrier_up_count")).is_ok_and(|text| text != b"0\n")
+}
+
 pub struct Interface {
     name: &'static str,
     socket: UdpSocket,
