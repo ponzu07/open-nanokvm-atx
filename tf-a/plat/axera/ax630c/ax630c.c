@@ -6,6 +6,8 @@
  * Taken from open-nanokvm-pro. Changed for open-nanokvm-atx, December 2026.
  */
 
+#include <string.h>
+
 #include <arch_helpers.h>
 #include <common/bl_common.h>
 #include <drivers/arm/gicv2.h>
@@ -40,11 +42,27 @@
 #define WDT_ENABLE		(PERIPH_BASE + UL(0x00))
 #define WDT_RELOAD		(PERIPH_BASE + UL(0x0c))
 #define WDT_LOAD		(PERIPH_BASE + UL(0x18))
+#define WDT_COUNT		(PERIPH_BASE + UL(0x24))
 #define WDT_KICK		(PERIPH_BASE + UL(0x30))
 #define WDT_KICK_MAGIC		U(0x61696370)
+#define CLK_MUX			(PERIPH_BASE + UL(0x30000))
 #define CLK_MUX_SET		(PERIPH_BASE + UL(0x300a8))
 #define CLK_MUX_WDT0_24MHZ	(U(1) << 19)
 #define UART0_BASE		(PERIPH_BASE + UL(0x40000))
+
+/* The program that starts the kernel, see loader.S */
+extern const uint8_t loader_start[], loader_end[];
+
+static entry_point_info_t bl33 = {
+	.h = {
+		.type = PARAM_EP,
+		.version = VERSION_1,
+		.size = (uint16_t)sizeof(entry_point_info_t),
+		.attr = NON_SECURE,
+	},
+	.pc = BL33_BASE,
+	.spsr = SPSR_64(MODE_EL1, MODE_SP_ELX, DISABLE_ALL_EXCEPTIONS),
+};
 
 static uintptr_t warm_boot_entry;
 
@@ -67,6 +85,15 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 
 	(void)console_16550_register(UART0_BASE, 0U, 0U, &console);
 	generic_delay_timer_init();
+
+	/*
+	 * The loader logs how the watchdog was found at power-on. This tells if
+	 * it already runs while the first-stage loader reads the images.
+	 */
+	bl33.args.arg0 = mmio_read_32(WDT_ENABLE);
+	bl33.args.arg1 = mmio_read_32(WDT_RELOAD);
+	bl33.args.arg2 = mmio_read_32(WDT_COUNT);
+	bl33.args.arg3 = mmio_read_32(CLK_MUX);
 
 	/*
 	 * If anything hangs before the kernel takes over the watchdog, the
@@ -95,6 +122,8 @@ void bl31_plat_arch_setup(void)
 				MT_DEVICE | MT_RW | MT_SECURE),
 		MAP_REGION_FLAT(PERIPH_BASE, PERIPH_SIZE,
 				MT_DEVICE | MT_RW | MT_SECURE),
+		MAP_REGION_FLAT(LOADER_BLOCK, LOADER_BLOCK_SIZE,
+				MT_MEMORY | MT_RW | MT_NS),
 		{0}
 	};
 
@@ -114,21 +143,15 @@ void bl31_platform_setup(void)
 	gicv2_distif_init();
 	gicv2_pcpu_distif_init();
 	gicv2_cpuif_enable();
+
+	/* The loader starts with the caches off, so it must reach the DRAM. */
+	(void)memcpy((void *)BL33_BASE, loader_start,
+		     (size_t)(loader_end - loader_start));
+	flush_dcache_range(BL33_BASE, (size_t)(loader_end - loader_start));
 }
 
 struct entry_point_info *bl31_plat_get_next_image_ep_info(uint32_t type)
 {
-	static entry_point_info_t bl33 = {
-		.h = {
-			.type = PARAM_EP,
-			.version = VERSION_1,
-			.size = (uint16_t)sizeof(entry_point_info_t),
-			.attr = NON_SECURE,
-		},
-		.pc = BL33_BASE,
-		.spsr = SPSR_64(MODE_EL1, MODE_SP_ELX, DISABLE_ALL_EXCEPTIONS),
-	};
-
 	return (type == NON_SECURE) ? &bl33 : NULL;
 }
 

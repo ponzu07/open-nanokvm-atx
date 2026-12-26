@@ -1,0 +1,4 @@
+# Debianにないモジュールは、pipで入れたものと、純正にあるものを使う。
+# 1行目は、/usr/bin/python3で動くスクリプトのため。/usr/local/bin/python3は、初めから先に見る
+/usr/local/lib/python3.13/site-packages
+/stock/usr/local/lib/python3.13/site-packages

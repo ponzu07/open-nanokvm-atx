@@ -7,11 +7,10 @@ mod axgzip;
 use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
+use layout::image;
 
-/// SPLがイメージの先頭に求めるヘッダーの大きさ。
-const HEADER_SIZE: usize = 1024;
 /// 圧縮したデータがこれより小さいと、SPLは展開する回路に渡す長さを間違え、末尾が壊れる。
-const MIN_PAYLOAD: usize = 8 * 1024 + 16;
+const MIN_DATA: usize = 8 * 1024 + 16;
 
 fn main() -> Result<()> {
     let mut arguments = env::args_os().skip(1);
@@ -19,54 +18,27 @@ fn main() -> Result<()> {
     let output = arguments.next().context("出力がない")?;
     let data = fs::read(&input).with_context(|| input.display().to_string())?;
     ensure!(!data.is_empty(), "{}: 空のファイル", input.display());
-    let payload = compress(data);
-    let image = [header(&payload).as_flattened(), &payload].concat();
+    let data = compress(data);
+    let image = [&image::header(&data)[..], &data].concat();
     fs::write(&output, image).with_context(|| output.display().to_string())
 }
 
 /// 後ろに足したデータは、どのプログラムも読まない。
 fn compress(mut data: Vec<u8>) -> Vec<u8> {
-    let mut payload = axgzip::compress(&data);
-    while payload.len() < MIN_PAYLOAD {
-        data.extend(&payload); // 圧縮した結果は、それ以上ほとんど縮まない
-        payload = axgzip::compress(&data);
+    let mut compressed = axgzip::compress(&data);
+    while compressed.len() < MIN_DATA {
+        data.extend(&compressed); // 圧縮した結果は、それ以上ほとんど縮まない
+        compressed = axgzip::compress(&data);
     }
-    payload
-}
-
-/// 署名の欄は空にする。SPLが署名を確かめるのは、ヒューズでその設定にしたチップだけ。
-fn header(payload: &[u8]) -> [[u8; 4]; HEADER_SIZE / 4] {
-    let mut words = [0; HEADER_SIZE / 4];
-    words[1] = 0x5554_3322;
-    words[2] = 1 << 13; // ペイロードの合計を確かめさせる
-    words[3] = payload.len() as u32;
-    words[5] = sum(payload
-        .as_chunks()
-        .0
-        .iter()
-        .map(|word| u32::from_le_bytes(*word)));
-    words[0] = sum(words[2..].iter().copied());
-    words.map(u32::to_le_bytes)
-}
-
-fn sum(words: impl Iterator<Item = u32>) -> u32 {
-    words.fold(0, u32::wrapping_add)
+    compressed
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_PAYLOAD, compress, header};
+    use super::{MIN_DATA, compress};
 
     #[test]
     fn small_data_is_extended() {
-        assert!(compress(vec![1; 5000]).len() >= MIN_PAYLOAD);
-    }
-
-    #[test]
-    fn header_describes_the_payload() {
-        let words = header(&[1, 0, 0, 0, 255, 255, 255, 255]).map(u32::from_le_bytes);
-        assert_eq!(words[..6], [0x2000 + 8, 0x5554_3322, 0x2000, 8, 0, 0]);
-        let words = header(&[1, 0, 0, 0, 2, 0, 0, 0]).map(u32::from_le_bytes);
-        assert_eq!(words[..6], [0x2000 + 8 + 3, 0x5554_3322, 0x2000, 8, 0, 3]);
+        assert!(compress(vec![1; 5000]).len() >= MIN_DATA);
     }
 }

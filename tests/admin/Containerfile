@@ -1,0 +1,9 @@
+FROM docker.io/library/debian:trixie-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      avahi-daemon chromium curl fonts-liberation fonts-noto-cjk iproute2 nodejs openssl procps \
+      systemd systemd-sysv \
+ && rm -rf /var/lib/apt/lists/* \
+ && systemctl mask avahi-daemon.service avahi-daemon.socket
+CMD ["/sbin/init"]

@@ -1,0 +1,10 @@
+[Unit]
+Description=Factory reset
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nanokvm/nanokvm-host reset
+# 戻せないと目印を消す。画面にFAILEDと出て、ボタンからやり直せる。戻せたら、再起動まで残す
+ExecStopPost=/usr/bin/rm -f /run/nanokvm-ui/reset
+RemainAfterExit=yes
+TimeoutStartSec=5min

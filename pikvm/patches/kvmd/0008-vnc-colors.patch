@@ -1,0 +1,18 @@
+TigerVNCは、動きの少ない画面を遅い回線と思い込み、8ビットの色を頼む。元は、それを断って切る。
+映像はJPEGかH.264で送るので、頼まれた色数は関係ない。
+
+diff --git a/kvmd/apps/vnc/rfb/__init__.py b/kvmd/apps/vnc/rfb/__init__.py
+--- a/kvmd/apps/vnc/rfb/__init__.py
++++ b/kvmd/apps/vnc/rfb/__init__.py
+@@ -483,10 +483,7 @@ class RfbClient(RfbClientStream):  # pylint: disable=too-many-instance-attribute
+                 raise RfbError(f"Unknown message type: {msg_type}")
+ 
+     async def __handle_set_pixel_format(self) -> None:
+-        # JpegCompression may only be used when bits-per-pixel is either 16 or 32
+-        bits_per_pixel = (await self._read_struct("pixel format", "xxx BB?? HHH BBB xxx"))[0]
+-        if bits_per_pixel not in [16, 32]:
+-            raise RfbError(f"Requested unsupported bits_per_pixel={bits_per_pixel} for Tight JPEG; required 16 or 32")
++        await self._read_struct("pixel format", "xxx BB?? HHH BBB xxx")
+ 
+     async def __handle_set_encodings(self) -> None:
+         logger = get_logger(0)

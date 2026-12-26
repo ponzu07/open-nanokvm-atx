@@ -1,0 +1,11 @@
+[Unit]
+Description=Return to what worked before unless this release proves usable
+# 決められずに終わったら、再起動する。「起動してよい」の印がまだないので、前のリリースか純正が起動する
+FailureAction=reboot
+RefuseManualStop=yes
+
+[Service]
+Type=exec
+RemainAfterExit=yes
+ExecStart=/usr/sbin/open-nanokvm-atx guard
+ExecStop=/usr/sbin/open-nanokvm-atx guard stop

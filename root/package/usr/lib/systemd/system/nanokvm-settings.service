@@ -1,0 +1,16 @@
+[Unit]
+Description=Copy the settings shared with the stock system
+DefaultDependencies=no
+RequiresMountsFor=/stock
+After=systemd-remount-fs.service
+Before=etc-kvm.mount root.mount var-lib-tailscale.mount local-fs.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+PrivateMounts=yes
+ExecStart=/usr/lib/nanokvm/nanokvm-host settings import
+# 変えた直後に再起動しても、次の起動で前の設定に戻らないようにする
+ExecStop=/usr/lib/nanokvm/nanokvm-host settings export

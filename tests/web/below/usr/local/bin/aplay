@@ -1,0 +1,3 @@
+#!/bin/sh
+# PCのマイクに音を送るプログラムの代わり
+exec cat >/run/below/microphone

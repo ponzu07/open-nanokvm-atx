@@ -1,0 +1,16 @@
+[package]
+name = "open-nanokvm-atx"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+gpiocdev = "0.8"
+layout = { path = "../layout" }
+rustix = { version = "1", features = ["fs", "mm", "process"] }
+semver = "1"
+serde_json = "1"

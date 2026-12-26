@@ -1,0 +1,15 @@
+[package]
+name = "kvm"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+common = { path = "../common" }
+rustix = { version = "1", features = ["fs"] }

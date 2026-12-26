@@ -1,0 +1,9 @@
+[Unit]
+Description=USB test
+After=usbdev.service usbdev-disk.service usbdev-guard.service systemd-networkd.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -u /test.py
+StandardOutput=tty
+TTYPath=/dev/ttyAMA0

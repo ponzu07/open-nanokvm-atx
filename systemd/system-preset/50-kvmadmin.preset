@@ -1,0 +1,2 @@
+# 公式のページで入れるまでは動かさない。Debianは、最初の起動でどのユニットも有効にすることがある
+disable kvmadmin.service

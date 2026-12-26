@@ -1,0 +1,9 @@
+[Unit]
+Description=Stand-ins for the parts of the board
+After=sys-kernel-config.mount
+Before=pikvm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/pikvm-test/hardware

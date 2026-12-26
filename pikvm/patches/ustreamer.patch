@@ -1,0 +1,209 @@
+撮る代わりに、映像プログラムから符号化の済んだフレームを受け取る。kvmipc.cとkvmipc.hが相手をする。
+H.264は、見る人がいなくても受け取り続ける。解像度と、映像が届いているかを、kvmdに伝えるため。
+
+diff --git a/src/ustreamer/options.c b/src/ustreamer/options.c
+--- a/src/ustreamer/options.c
++++ b/src/ustreamer/options.c
+@@ -133,6 +133,7 @@ enum _US_OPT_VALUES {
+ 	_O_H264_M2M_DEVICE,
+ 	_O_H264_BOOST,
+ #	undef ADD_SINK
++	_O_KVM_SOCKET,
+ 
+ #	ifdef WITH_V4P
+ 	_O_V4P,
+@@ -244,6 +245,7 @@ static const struct option _LONG_OPTS[] = {
+ 	{"h264-gop",				required_argument,	NULL,	_O_H264_GOP},
+ 	{"h264-m2m-device",			required_argument,	NULL,	_O_H264_M2M_DEVICE},
+ 	{"h264-boost",				no_argument,		NULL,	_O_H264_BOOST},
++	{"kvm-socket",				required_argument,	NULL,	_O_KVM_SOCKET},
+ 	// Compatibility
+ 	{"sink",					required_argument,	NULL,	_O_JPEG_SINK},
+ 	{"sink-mode",				required_argument,	NULL,	_O_JPEG_SINK_MODE},
+@@ -526,6 +528,7 @@ int us_options_parse(
+ 			case _O_H264_GOP:				OPT_NUMBER("--h264-gop", stream->h264_gop, 0, 60, 0);
+ 			case _O_H264_M2M_DEVICE:		OPT_SET(stream->h264_m2m_path, optarg);
+ 			case _O_H264_BOOST:				OPT_SET(stream->h264_boost, true);
++			case _O_KVM_SOCKET:				OPT_SET(stream->kvm_socket, optarg);
+ 
+ #			ifdef WITH_V4P
+ 			case _O_V4P:
+@@ -817,6 +820,8 @@ static void _help(
+ 	SAY("    --h264-gop <N>  ──────────────── Interval between keyframes. Default: %u.\n", stream->h264_gop);
+ 	SAY("    --h264-m2m-device </dev/path>  ─ Path to V4L2 M2M encoder device. Default: auto select.\n");
+ 	SAY("    --h264-boost  ────────────────── Increase encoder performance on PiKVM V4. Default: disabled.\n");
++	SAY("    --kvm-socket </path>  ─────────── Read encoded frames from the video program of the NanoKVM at this socket.");
++	SAY("                                     Default: disabled.\n");
+ #	ifdef WITH_V4P
+ 	SAY("Passthrough options for PiKVM V4:");
+ 	SAY("═════════════════════════════════");
+diff --git a/src/ustreamer/stream.c b/src/ustreamer/stream.c
+--- a/src/ustreamer/stream.c
++++ b/src/ustreamer/stream.c
+@@ -53,6 +53,7 @@
+ #include "encoder.h"
+ #include "workers.h"
+ #include "m2m.h"
++#include "kvmipc.h"
+ #ifdef WITH_GPIO
+ #	include "gpio/gpio.h"
+ #endif
+@@ -84,6 +85,9 @@ static void *_drm_thread(void *v_ctx);
+ 
+ static us_capture_hwbuf_s *_get_latest_hw(us_queue_s *q);
+ 
++static void _stream_kvmipc_loop(us_stream_s *stream);
++static void *_kvmipc_jpeg_thread(void *v_stream);
++
+ static bool _stream_has_jpeg_clients_cached(us_stream_s *stream);
+ static bool _stream_has_any_clients_cached(us_stream_s *stream);
+ static int _stream_init_loop(us_stream_s *stream);
+@@ -156,6 +160,11 @@ void us_stream_loop(us_stream_s *stream) {
+ 
+ 	atomic_store(&run->http->last_req_ts, us_get_now_monotonic());
+ 
++	if (stream->kvm_socket != NULL) {
++		_stream_kvmipc_loop(stream);
++		return;
++	}
++
+ 	if (stream->h264_sink != NULL) {
+ 		run->h264_enc = us_m2m_h264_encoder_init(
+ 			"H264",
+@@ -539,6 +548,124 @@ static us_capture_hwbuf_s *_get_latest_hw(us_queue_s *q) {
+ 	return hw;
+ }
+ 
++// Also runs without clients, because it tells the resolution and whether there is a signal
++static void _stream_kvmipc_loop(us_stream_s *stream) {
++	us_stream_runtime_s *const run = stream->run;
++
++	US_MUTEX_LOCK(stream->enc->run->mutex);
++	stream->enc->run->quality = stream->cap->jpeg_quality; // For the /state
++	US_MUTEX_UNLOCK(stream->enc->run->mutex);
++
++	pthread_t jpeg_tid;
++	US_THREAD_CREATE(jpeg_tid, _kvmipc_jpeg_thread, stream);
++
++	us_frame_s *const frame = us_frame_init();
++	frame->width = stream->cap->width;
++	frame->height = stream->cap->height;
++	frame->format = V4L2_PIX_FMT_H264;
++	frame->gop = stream->h264_gop;
++	ldf next_key_ts = 0;
++	int fd = -1;
++
++	while (!atomic_load(&run->stop)) {
++		if (fd < 0 && (fd = us_kvmipc_connect(stream->kvm_socket, US_KVMIPC_H264)) >= 0) {
++			us_kvmipc_command(fd, US_KVMIPC_BITRATE, stream->h264_bitrate);
++			us_kvmipc_command(fd, US_KVMIPC_GOP, stream->h264_gop);
++			us_kvmipc_command(fd, US_KVMIPC_FPS, stream->desired_fps);
++		}
++		const int got = (fd < 0 ? -1 : us_kvmipc_read(fd, frame));
++		if (got < 0) {
++			US_CLOSE_FD(fd);
++		}
++		frame->online = (got > 0);
++		_stream_update_captured_fpsi(stream, frame, frame->online);
++
++		if (stream->h264_sink != NULL) {
++			us_memsink_wants_s wants = {0};
++			if (frame->online) {
++				us_memsink_server_put(stream->h264_sink, frame, &wants);
++			} else {
++				us_memsink_server_check(stream->h264_sink, NULL);
++			}
++			if (wants.key && us_get_now_monotonic() > next_key_ts) {
++				us_kvmipc_command(fd, US_KVMIPC_KEY, 0);
++				next_key_ts = us_get_now_monotonic() + 0.5;
++			}
++			us_fpsi_meta_s meta = {.online = frame->online};
++			us_fpsi_update(run->http->h264_fpsi, meta.online, &meta);
++		}
++
++		const bool has_any_clients = _stream_has_any_clients_cached(stream);
++		_stream_check_suicide(stream, has_any_clients);
++		if (fd < 0) {
++			usleep(500 * 1000);
++		} else if (stream->slowdown && !has_any_clients) {
++			usleep(100 * 1000); // The video program encodes only what is asked for
++		}
++	}
++
++	US_CLOSE_FD(fd);
++	us_frame_destroy(frame);
++	US_THREAD_JOIN(jpeg_tid);
++}
++
++static void _kvmipc_expose_blank(us_stream_s *stream, const us_frame_s *frame) {
++	us_stream_runtime_s *const run = stream->run;
++	us_blank_draw(run->blank, "< NO LIVE VIDEO >", frame->width, frame->height);
++	_stream_expose_jpeg(stream, run->blank->jpeg);
++}
++
++static void *_kvmipc_jpeg_thread(void *v_stream) {
++	US_THREAD_SETTLE("str_jpeg");
++	us_stream_s *const stream = v_stream;
++	us_stream_runtime_s *const run = stream->run;
++
++	us_frame_s *const frame = us_frame_init();
++	frame->width = stream->cap->width;
++	frame->height = stream->cap->height;
++	frame->format = V4L2_PIX_FMT_JPEG;
++	frame->online = true;
++	int fd = -1;
++
++	// The first client of the sink can't report itself until there is something in it
++	_kvmipc_expose_blank(stream, frame);
++
++	while (!atomic_load(&run->stop)) {
++		if (stream->jpeg_sink != NULL) {
++			us_memsink_server_check(stream->jpeg_sink, NULL); // Updates has_clients
++		}
++		if (!_stream_has_jpeg_clients_cached(stream)) {
++			US_CLOSE_FD(fd);
++			usleep(50 * 1000);
++			continue;
++		}
++
++		if (fd < 0 && (fd = us_kvmipc_connect(stream->kvm_socket, US_KVMIPC_JPEG)) >= 0) {
++			us_kvmipc_command(fd, US_KVMIPC_QUALITY, stream->cap->jpeg_quality);
++			us_kvmipc_command(fd, US_KVMIPC_FPS, stream->desired_fps);
++		}
++		const int got = (fd < 0 ? -1 : us_kvmipc_read(fd, frame));
++		if (got > 0) {
++			// Before the frame is exposed: the HTTP server answers the snapshot
++			// when it sees zero here, and it looks only when a frame arrives
++			if (atomic_load(&run->http->snapshot_requested) > 0) {
++				atomic_fetch_sub(&run->http->snapshot_requested, 1);
++			}
++			_stream_expose_jpeg(stream, frame);
++			continue;
++		}
++		if (got < 0) {
++			US_CLOSE_FD(fd);
++		}
++		_kvmipc_expose_blank(stream, frame);
++		sleep(1);
++	}
++
++	US_CLOSE_FD(fd);
++	us_frame_destroy(frame);
++	return NULL;
++}
++
+ static bool _stream_has_jpeg_clients_cached(us_stream_s *stream) {
+ 	const us_stream_runtime_s *const run = stream->run;
+ 	return (
+diff --git a/src/ustreamer/stream.h b/src/ustreamer/stream.h
+--- a/src/ustreamer/stream.h
++++ b/src/ustreamer/stream.h
+@@ -99,6 +99,8 @@ typedef struct {
+ 	char			*h264_m2m_path;
+ 	bool			h264_boost;
+ 
++	char			*kvm_socket;
++
+ #	ifdef WITH_V4P
+ 	us_drm_s		*drm;
+ #	endif

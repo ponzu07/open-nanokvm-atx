@@ -1,0 +1,17 @@
+[Unit]
+Description=Reconnect USB when the PC has lost it
+After=usbdev.service
+
+[Service]
+ExecCondition=/bin/sh -c '! grep -qsx pikvm /etc/open-nanokvm-atx/server.txt'
+ExecStart=/usr/lib/nanokvm/usbdev guard
+Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service

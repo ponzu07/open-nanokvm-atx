@@ -1,0 +1,385 @@
+// TODO: refactor it
+
+// main keys
+export const keyboardOptions = {
+  theme: 'simple-keyboard hg-theme-default',
+  baseClass: 'simple-keyboard-main',
+  layout: {
+    default: [
+      '{escape} F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12',
+      'Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal {backspace}',
+      '{tab} KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Backslash',
+      '{capslock} KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote {enter}',
+      '{shiftleft} KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash {shiftright}',
+      '{controlleft} {winleft} {altleft} {space} {altright} {winright} {menu} {controlright}'
+    ],
+    mac: [
+      '{escape} F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12',
+      'Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal {backspace}',
+      '{tab} KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Backslash',
+      '{capslock} KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote {enter}',
+      '{shiftleft} KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash {shiftright}',
+      '{controlleft} {altleft} {metaleft} {space} {metaright} {altright}'
+    ],
+    rus: [
+      '{escape} F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12',
+      'Backquote_rus Digit1_rus Digit2_rus Digit3_rus Digit4_rus Digit5_rus Digit6_rus Digit7_rus Digit8_rus Digit9_rus Digit0_rus Minus_rus Equal_rus {backspace}',
+      '{tab} KeyQ_rus KeyW_rus KeyE_rus KeyR_rus KeyT_rus KeyY_rus KeyU_rus KeyI_rus KeyO_rus KeyP_rus BracketLeft_rus BracketRight_rus Backslash_rus',
+      '{capslock} KeyA_rus KeyS_rus KeyD_rus KeyF_rus KeyG_rus KeyH_rus KeyJ_rus KeyK_rus KeyL_rus Semicolon_rus Quote_rus {enter}',
+      '{shiftleft} KeyZ_rus KeyX_rus KeyC_rus KeyV_rus KeyB_rus KeyN_rus KeyM_rus Comma_rus Period_rus Slash_rus {shiftright}',
+      '{controlleft} {winleft} {altleft} {space} {altright} {winright} {menu} {controlright}'
+    ],
+    azerty: [
+      '{escape} F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12',
+      'Backquote_azerty Digit1_azerty Digit2_azerty Digit3_azerty Digit4_azerty Digit5_azerty Digit6_azerty Digit7_azerty Digit8_azerty Digit9_azerty Digit0_azerty Minus_azerty Equal_azerty {backspace}',
+      '{tab} KeyA_azerty KeyZ_azerty KeyE_azerty KeyR_azerty KeyT_azerty KeyY_azerty KeyU_azerty KeyI_azerty KeyO_azerty KeyP_azerty BracketLeft_azerty BracketRight_azerty Backslash_azerty',
+      '{capslock} KeyQ_azerty KeyS_azerty KeyD_azerty KeyF_azerty KeyG_azerty KeyH_azerty KeyJ_azerty KeyK_azerty KeyL_azerty Semicolon_azerty Quote_azerty {enter}',
+      '{shiftleft} KeyW_azerty KeyX_azerty KeyC_azerty KeyV_azerty KeyB_azerty KeyN_azerty KeyM_azerty Comma_azerty Period_azerty Slash_azerty {shiftright}',
+      '{controlleft} {winleft} {altleft} {space} {altright} {winright} {menu} {controlright}'
+    ],
+    // Japanese (JIS 109): same HID usages as the physical keys; the host must use a JIS layout.
+    jis: [
+      '{escape} F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12',
+      'Backquote_jis Digit1_jis Digit2_jis Digit3_jis Digit4_jis Digit5_jis Digit6_jis Digit7_jis Digit8_jis Digit9_jis Digit0_jis Minus_jis Equal_jis IntlYen {backspace}',
+      '{tab} KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft_jis BracketRight_jis',
+      '{capslock} KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon_jis Quote_jis Backslash_jis {enter}',
+      '{shiftleft} KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash IntlRo {shiftright}',
+      '{controlleft} {winleft} {altleft} NonConvert {space} Convert KanaMode {altright} {menu} {controlright}'
+    ]
+  },
+  display: {
+    '{escape}': 'Esc',
+    Backquote: '~<br/>`',
+    Digit1: '!<br/>1',
+    Digit2: '@<br/>2',
+    Digit3: '#<br/>3',
+    Digit4: '$<br/>4',
+    Digit5: '%<br/>5',
+    Digit6: '^<br/>6',
+    Digit7: '&<br/>7',
+    Digit8: '*<br/>8',
+    Digit9: '(<br/>9',
+    Digit0: ')<br/>0',
+    Minus: '_<br/>-',
+    Equal: '+<br/>=',
+    '{backspace}': 'Backspace',
+
+    '{tab}': 'Tab',
+    KeyQ: 'Q',
+    KeyW: 'W',
+    KeyE: 'E',
+    KeyR: 'R',
+    KeyT: 'T',
+    KeyY: 'Y',
+    KeyU: 'U',
+    KeyI: 'I',
+    KeyO: 'O',
+    KeyP: 'P',
+    BracketLeft: '{<br/>[',
+    BracketRight: '}<br/>]',
+    Backslash: '|<br>\\',
+
+    '{capslock}': 'Caps',
+    KeyA: 'A',
+    KeyS: 'S',
+    KeyD: 'D',
+    KeyF: 'F',
+    KeyG: 'G',
+    KeyH: 'H',
+    KeyJ: 'J',
+    KeyK: 'K',
+    KeyL: 'L',
+    Semicolon: ':<br/>;',
+    Quote: '"<br/>\'',
+    '{enter}': 'Enter',
+
+    '{shiftleft}': 'Shift',
+    KeyZ: 'Z',
+    KeyX: 'X',
+    KeyC: 'C',
+    KeyV: 'V',
+    KeyB: 'B',
+    KeyN: 'N',
+    KeyM: 'M',
+    Comma: '<<br/>,',
+    Period: '><br/>.',
+    Slash: '?<br/>/',
+    '{shiftright}': 'Shift',
+
+    '{controlleft}': 'Ctrl',
+    '{altleft}': 'Alt',
+    '{metaleft}': 'Cmd',
+    '{winleft}': 'Win',
+    '{space}': 'Space',
+    '{metaright}': 'Cmd',
+    '{winright}': 'Win',
+    '{altright}': 'Alt',
+    '{menu}': 'Menu',
+    '{controlright}': 'Ctrl',
+
+    Backquote_rus: 'Ё<br/>ё',
+    Digit1_rus: '!<br/>1',
+    Digit2_rus: '"<br/>2',
+    Digit3_rus: '№<br/>3',
+    Digit4_rus: ';<br/>4',
+    Digit5_rus: '%<br/>5',
+    Digit6_rus: ':<br/>6',
+    Digit7_rus: '?<br/>7',
+    Digit8_rus: '*<br/>8',
+    Digit9_rus: '(<br/>9',
+    Digit0_rus: ')<br/>0',
+    Minus_rus: '_<br/>-',
+    Equal_rus: '+<br/>=',
+
+    KeyQ_rus: 'Й',
+    KeyW_rus: 'Ц',
+    KeyE_rus: 'У',
+    KeyR_rus: 'К',
+    KeyT_rus: 'Е',
+    KeyY_rus: 'Н',
+    KeyU_rus: 'Г',
+    KeyI_rus: 'Ш',
+    KeyO_rus: 'Щ',
+    KeyP_rus: 'З',
+    BracketLeft_rus: 'Х',
+    BracketRight_rus: 'Ъ',
+    Backslash_rus: '/<br>\\',
+
+    KeyA_rus: 'Ф',
+    KeyS_rus: 'Ы',
+    KeyD_rus: 'В',
+    KeyF_rus: 'А',
+    KeyG_rus: 'П',
+    KeyH_rus: 'Р',
+    KeyJ_rus: 'О',
+    KeyK_rus: 'Л',
+    KeyL_rus: 'Д',
+    Semicolon_rus: 'Ж',
+    Quote_rus: 'Э',
+
+    KeyZ_rus: 'Я',
+    KeyX_rus: 'Ч',
+    KeyC_rus: 'С',
+    KeyV_rus: 'М',
+    KeyB_rus: 'И',
+    KeyN_rus: 'Т',
+    KeyM_rus: 'Ь',
+    Comma_rus: 'Б',
+    Period_rus: 'Ю',
+    Slash_rus: ',<br/>.',
+
+    // AZERTY specific display keys
+    // Row 1
+    Backquote_azerty: '&#60;<br/>&#62;',
+    Digit1_azerty: '&<br/>1',
+    Digit2_azerty: 'é<br/>2',
+    Digit3_azerty: '"<br/>#',
+    Digit4_azerty: "'<br/>{",
+    Digit5_azerty: '(<br/>[',
+    Digit6_azerty: '-<br/>|',
+    Digit7_azerty: 'è<br/>`',
+    Digit8_azerty: '_<br/>\\',
+    Digit9_azerty: 'ç<br/>^',
+    Digit0_azerty: 'à<br/>@',
+    Minus_azerty: ')<br/>]',
+    Equal_azerty: '=<br/>}',
+
+    // Row 2
+    KeyA_azerty: 'A',
+    KeyZ_azerty: 'Z',
+    KeyE_azerty: 'E<br/>€',
+    KeyR_azerty: 'R',
+    KeyT_azerty: 'T',
+    KeyY_azerty: 'Y',
+    KeyU_azerty: 'U',
+    KeyI_azerty: 'I',
+    KeyO_azerty: 'O',
+    KeyP_azerty: 'P',
+    BracketLeft_azerty: '¨<br/>^',
+    BracketRight_azerty: '£<br/>$',
+    Backslash_azerty: 'µ<br/>*',
+
+    // Row 3
+    KeyQ_azerty: 'Q',
+    KeyS_azerty: 'S',
+    KeyD_azerty: 'D',
+    KeyF_azerty: 'F',
+    KeyG_azerty: 'G',
+    KeyH_azerty: 'H',
+    KeyJ_azerty: 'J',
+    KeyK_azerty: 'K',
+    KeyL_azerty: 'L',
+    Semicolon_azerty: 'M',
+    Quote_azerty: '%<br/>ù',
+
+    // Row 4
+    KeyW_azerty: 'W',
+    KeyX_azerty: 'X',
+    KeyC_azerty: 'C',
+    KeyV_azerty: 'V',
+    KeyB_azerty: 'B',
+    KeyN_azerty: 'N',
+    KeyM_azerty: '?<br/>,',
+    Comma_azerty: '.<br/>;',
+    Period_azerty: '/<br/>:',
+    Slash_azerty: '§<br/>!',
+
+    // JIS specific display keys
+    Backquote_jis: '半/全',
+    Digit1_jis: '!<br/>1',
+    Digit2_jis: '"<br/>2',
+    Digit3_jis: '#<br/>3',
+    Digit4_jis: '$<br/>4',
+    Digit5_jis: '%<br/>5',
+    Digit6_jis: '&<br/>6',
+    Digit7_jis: "'<br/>7",
+    Digit8_jis: '(<br/>8',
+    Digit9_jis: ')<br/>9',
+    Digit0_jis: '<br/>0',
+    Minus_jis: '=<br/>-',
+    Equal_jis: '~<br/>^',
+    IntlYen: '|<br/>¥',
+    BracketLeft_jis: '`<br/>@',
+    BracketRight_jis: '{<br/>[',
+    Semicolon_jis: '+<br/>;',
+    Quote_jis: '*<br/>:',
+    Backslash_jis: '}<br/>]',
+    IntlRo: '_<br/>\\',
+    NonConvert: '無変換',
+    Convert: '変換',
+    KanaMode: 'かな'
+  },
+  // Enable layout-specific display
+  mergeDisplay: true,
+  layoutCandidates: {
+    default: 'default',
+    shift: 'shift',
+    azerty: 'azerty'
+  }
+  // ...remaining options...
+};
+
+// control keys
+export const keyboardControlPadOptions = {
+  theme: 'simple-keyboard hg-theme-default',
+  baseClass: 'simple-keyboard-control',
+  layout: {
+    default: [
+      '{prtscr} {scrolllock} {pause}',
+      '{insert} {home} {pageup}',
+      '{delete} {end} {pagedown}'
+    ]
+  },
+
+  display: {
+    '{prtscr}': 'PrtScr',
+    '{scrolllock}': 'Lock',
+    '{pause}': 'Pause',
+    '{insert}': 'Ins',
+    '{home}': 'Home',
+    '{pageup}': 'PgUp',
+    '{delete}': 'Del',
+    '{end}': 'End',
+    '{pagedown}': 'PgDn'
+  }
+};
+
+// arrow keys
+export const keyboardArrowsOptions = {
+  theme: 'simple-keyboard hg-theme-default',
+  baseClass: 'simple-keyboard-arrows',
+  layout: {
+    default: ['{arrowup}', '{arrowleft} {arrowdown} {arrowright}']
+  }
+};
+
+// keys require special mapping
+export const specialKeyMap = new Map([
+  ['{escape}', 'Escape'],
+  ['{backspace}', 'Backspace'],
+  ['{tab}', 'Tab'],
+  ['{capslock}', 'CapsLock'],
+  ['{enter}', 'Enter'],
+  ['{shiftleft}', 'ShiftLeft'],
+  ['{shiftright}', 'ShiftRight'],
+  ['{controlleft}', 'ControlLeft'],
+  ['{controlright}', 'ControlRight'],
+  ['{altleft}', 'AltLeft'],
+  ['{metaleft}', 'MetaLeft'],
+  ['{winleft}', 'MetaLeft'],
+  ['{space}', 'Space'],
+  ['{metaright}', 'MetaRight'],
+  ['{winright}', 'MetaRight'],
+  ['{altright}', 'AltRight'],
+  ['{prtscr}', 'PrintScreen'],
+  ['{scrolllock}', 'ScrollLock'],
+  ['{pause}', 'Pause'],
+  ['{insert}', 'Insert'],
+  ['{home}', 'Home'],
+  ['{pageup}', 'PageUp'],
+  ['{delete}', 'Delete'],
+  ['{end}', 'End'],
+  ['{pagedown}', 'PageDown'],
+  ['{arrowright}', 'ArrowRight'],
+  ['{arrowleft}', 'ArrowLeft'],
+  ['{arrowdown}', 'ArrowDown'],
+  ['{arrowup}', 'ArrowUp']
+]);
+
+// modifier keys
+export const modifierKeys = [
+  '{shiftleft}',
+  '{controlleft}',
+  '{altleft}',
+  '{metaleft}',
+  '{winleft}',
+  '{shiftright}',
+  '{controlright}',
+  '{altright}',
+  '{metaright}',
+  '{winright}'
+];
+
+// double line display buttons
+export const doubleKeys = [
+  'Backquote',
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'Digit5',
+  'Digit6',
+  'Digit7',
+  'Digit8',
+  'Digit9',
+  'Digit0',
+  'Minus',
+  'Equal',
+  'BracketLeft',
+  'BracketRight',
+  'Backslash',
+  'Semicolon',
+  'Quote',
+  'Comma',
+  'Period',
+  'Slash',
+  'Digit1_jis',
+  'Digit2_jis',
+  'Digit3_jis',
+  'Digit4_jis',
+  'Digit5_jis',
+  'Digit6_jis',
+  'Digit7_jis',
+  'Digit8_jis',
+  'Digit9_jis',
+  'Digit0_jis',
+  'Minus_jis',
+  'Equal_jis',
+  'IntlYen',
+  'BracketLeft_jis',
+  'BracketRight_jis',
+  'Semicolon_jis',
+  'Quote_jis',
+  'Backslash_jis',
+  'IntlRo'
+];

@@ -1,0 +1,39 @@
+#!/bin/sh
+# PiKVMのページのOptionsメニューから、本体を操作する(plugins/ugpio/nanokvm.py)。
+# スイッチの名前だけなら今の状態を終了コードで返し、onかoffを付けると切り替える。
+# ボタンは、押すとon、離すとoffになる。
+set -eu
+hdmi=/proc/lt6911_info
+
+loopout() {
+    echo off > $hdmi/hdmi_power
+    echo "$1" > $hdmi/loopout_power
+    sleep 0.01
+    echo on > $hdmi/hdmi_power
+}
+
+case "$*" in
+    ssh) systemctl -q is-active ssh.service ssh.socket ;;
+    "ssh on") systemctl -q enable --now ssh.service ;;
+    "ssh off") systemctl -q disable --now ssh.service ssh.socket ;;
+    mdns) systemctl -q is-active avahi-daemon.service ;;
+    "mdns on") systemctl -q enable --now avahi-daemon.service ;;
+    "mdns off") systemctl -q disable --now avahi-daemon.service avahi-daemon.socket ;;
+    loopout) grep -qx on $hdmi/loopout_power ;;
+    "loopout on") loopout on ;;
+    "loopout off") loopout off ;;
+    "hdmi on")
+        echo off > $hdmi/power
+        echo on > $hdmi/power
+        ;;
+    "nanokvm on")
+        echo nanokvm > /etc/open-nanokvm-atx/server.txt
+        sync
+        systemctl reboot
+        ;;
+    "hdmi off" | "nanokvm off") ;;
+    *)
+        echo "使い方: kvmd-nanokvm {ssh|mdns|loopout|hdmi|nanokvm} [on|off]" >&2
+        exit 2
+        ;;
+esac

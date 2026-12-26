@@ -1,0 +1,3 @@
+# Optionsメニューのスイッチと、ページの端末。どちらも、ログインした人だけが使える
+kvmd ALL=(root) NOPASSWD: /usr/bin/kvmd-nanokvm
+kvmd-webterm ALL=(root) NOPASSWD: /usr/bin/su -

@@ -1,0 +1,44 @@
+Aboutに、この基板が持っているシリアル番号と、ファームウェアの版を出す。
+
+diff --git a/kvmd/apps/kvmd/info/system.py b/kvmd/apps/kvmd/info/system.py
+--- a/kvmd/apps/kvmd/info/system.py
++++ b/kvmd/apps/kvmd/info/system.py
+@@ -59,7 +59,7 @@ class SystemInfoSubmanager(BaseInfoSubmanager):
+             streamer_info,
+         ) = await asyncio.gather(
+             self.__read_dt_file("model", upper=False),
+-            self.__read_dt_file("serial-number", upper=True),
++            self.__read_serial(),
+             self.__read_platform_file(),
+             self.__get_streamer_info(),
+         )
+@@ -100,6 +100,15 @@ class SystemInfoSubmanager(BaseInfoSubmanager):
+                 return None
+         return self.__dt_cache[name]
+ 
++    async def __read_serial(self) -> (str | None):
++        # The HDMI receiver keeps it, behind the version of the board
++        path = f"{env.PROCFS_PREFIX}/proc/lt6911_info/version"
++        try:
++            return (await aiotools.read_file(path)).split()[-1]
++        except Exception as ex:
++            get_logger(0).error("Can't read the serial number from %s: %s", path, ex)
++            return None
++
+     async def __read_platform_file(self) -> dict:
+         try:
+             text = await aiotools.read_file(self.__platform_path)
+diff --git a/web/share/js/kvm/info.js b/web/share/js/kvm/info.js
+--- a/web/share/js/kvm/info.js
++++ b/web/share/js/kvm/info.js
+@@ -192,7 +192,9 @@ export function Info() {
+ 		$("about-version").innerHTML = `
+ 			Base: ${__commented(tools.escape(p.base))}
+ 			<hr>
+-			Platform: ${__commented(tools.escape(p.model + "-" + p.video + "-" + p.board))}
++			Platform: ${__commented(tools.escape(p.model + " " + p.video))}
++			<hr>
++			Firmware: ${__commented(tools.escape("open-nanokvm-atx " + p.board))}
+ 			<hr>
+ 			Serial: ${__commented(tools.escape(p.serial))}
+ 			<hr>

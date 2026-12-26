@@ -9,3 +9,4 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
+layout = { path = "../layout" }

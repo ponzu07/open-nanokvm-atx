@@ -1,0 +1,8 @@
+[Unit]
+Description=Home of root, shared with the stock system
+
+[Mount]
+What=/stock/root
+Where=/root
+# /stockのnosuidとnodevを引き継がずに、純正と同じように使えるようにする
+Options=bind,rw,suid,dev

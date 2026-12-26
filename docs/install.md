@@ -1,81 +1,97 @@
 ---
 type: Manual
 title: 導入
-description: 本体で試す、常用する、更新する、元に戻す手順
+description: 本体で試す、常用する、更新する、純正に移る、取り除く手順と、起動しなくなったときの直し方
+sources:
+  - resource: https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/faq.html#Image-Burning-Methods
+    title: 公式の、イメージを書き込む手順
+  - resource: https://github.com/ciniml/axdl-rs
 ---
 
 # 導入
 
-起動に使う区画は2組あり、純正はふだんA側から起動する。空いているB側で動くことを確かめてから、A側に入れて常用する。
+純正のシステムは消さない。eMMCの片側に残り、そこに戻れる。
 
-## 前に確かめること
+## 要るもの
 
-- 機種がNanoKVM-Pro **ATX**であること。Deskでは動かない。
-- 純正のシステムにSSHでrootとして入れること。
-- 本体が有線LANにつながっていること。固定IPの設定は引き継ぐ。Wi-Fiは使えない。
-- eMMCのバックアップを、本体の外に取ってあること。
+- **NanoKVM-ProのATX**(PCIeブラケットのもの)で、HDMIの変換チップがLT6911UXCの本体。違うものでは、何も書かずに断る。
+- **純正のシステムに、rootのSSHで入れること。** 純正のページの設定で、SSHを有効にする。
+- **LANのケーブル**と、本体のディスクに2.5GBの空き。
+- **eMMC全体の控え。** 何も起動しなくなると、公式のイメージを書くしかなく、設定が消える。純正が動いている間に、PCで次を動かす。
+
+```sh
+ssh root@kvm 'dd if=/dev/mmcblk0 bs=1M | gzip -1' >kvm.img.gz
+```
+
+30GBほどを読むので、数十分かかる。動いているまま写すので、その間に書き換わったファイルは、控えの中で壊れていることがある。控えには、パスワードと鍵も入っている。
+
+このリポジトリの前の版(`install.sh`で入れるもの)が入っているときは、先にその版の`install.sh remove`で取り除く。
 
 ## 試す
 
-[ビルド](development.md)したあとで行う。A側には書かない。
+手元でビルドした場合は[開発](development.md#ビルド)の手順で試す。公開済みのリリースを使う場合は、純正のシステムにSSHで入り、次を動かす。
 
 ```sh
-scp -r out root@本体:
-ssh -t root@本体 out/install.sh try
+curl -fLO https://github.com/ponzu07/open-nanokvm-atx/releases/latest/download/open-nanokvm-atx
+chmod +x open-nanokvm-atx
+./open-nanokvm-atx try
 ```
 
-1. 新しいシステムにログインするためのパスワード(8文字以上)を決める。
-2. 証明書の指紋が表示され、本体が再起動する。その間、KVMのUSBは切れる。
-3. 1分ほどしたら、同じアドレスを`https://`で開く。証明書の警告が出たら、指紋を見比べてから進む。
+130MBほどをダウンロードして展開し、終わると再起動する。**15分以内に、いつものページにログインする。** 開けなければ、何もしなくても15分で純正に戻る。電源を入れ直しても純正に戻る。本体の中の中継(Tailscaleの`serve`やcloudflared)を通したログインは数えない。
 
-IPアドレスとホスト名のほかに証明書へ入れたい名前は、`try`のあとに並べる。
+設定、パスワード、`/data`、Tailscaleは、そのまま使える。純正でaptから入れたもの、PiKVMを選んでいること、NanoKVM Adminの一覧は引き継がない。
 
-次のどれかで純正に戻る。
+やめるときと、途中で止めたときは、純正で`./open-nanokvm-atx remove`を動かす。動かさずにもう一度試すと、前に展開したDebianを、入れたものや変えた設定ごと使う。
 
-- メニューの「Boot stock system」を押す。
-- 本体の電源を切る。
-- 起動から15分たっても、誰もログインしない。
-- 起動から15分以内に、異常が起きて再起動する。
-- LANケーブルを抜いたまま、起動から15分たつ。
-
-2回目からの`try`は、前回のパスワード、証明書、固定IPを使う。変えるときは`remove`してから行う。
+本体がインターネットに出られないときは、[リリースのページ](https://github.com/ponzu07/open-nanokvm-atx/releases/latest)のファイルをPCから送り、`./open-nanokvm-atx try open-nanokvm-atx_*.tar.gz root.tar.xz`を動かす。
 
 ## 常用する
 
-試して問題がなければ「Boot stock system」で純正に戻り、A側に入れる。純正のシステムはB側に残る。
+試しているシステムのページにログインしてから、SSHで入り、次を動かす。
 
 ```sh
-ssh root@本体 out/install.sh install
+open-nanokvm-atx install
 ```
 
-これで、電源を入れるとこのファームウェアが起動する。「Boot stock system」を押したあとは、電源を入れ直すまで純正が動く。
+数秒で再起動する。**この数秒は、電源を切らない。** KVMを挿しているPCの電源とコンセントにも触らない。ここで電源が切れると、[何も起動しなくなる](boot.md#電源を切ってはいけない一瞬)。
 
-パスワードを忘れるなどして入れなくなったら、LANケーブルを抜いて本体の電源を入れ直し、15分待つ。純正に移るので、ケーブルをつないで[元に戻す](#元に戻す)。
+## 使う
 
-ブートローダーを書いている一瞬に電源が切れると、[起動しなくなる](#起動しなくなったとき)。
+| したいこと | すること |
+|---|---|
+| 更新する | ページの設定から。SSHなら`open-nanokvm-atx update` |
+| 1つ前のリリースに戻す | `open-nanokvm-atx back` |
+| 純正を起動する | `open-nanokvm-atx stock` |
+| 純正から戻る | 電源を入れ直すか、純正で`/open-nanokvm-atx/open-nanokvm-atx install` |
+| 前回の起動のログを見る | `open-nanokvm-atx log` |
+| 純正に戻ってしまった理由を見る | 純正で`/open-nanokvm-atx/open-nanokvm-atx log` |
 
-## 更新する
+更新したリリースと、戻したリリースにも、15分以内にログインする。しなければ、前に動いていたものに戻る。ログインするまでは、次の更新もできない。
 
-「Boot stock system」で純正に移り、新しい`out`を送って`install`する。パスワード、証明書、固定IPは残る。
+## 取り除く
 
-ブートローダーが変わったときは、`install`が断る。`remove`、再起動、`try`、`install`の順に行う。
-
-## 元に戻す
-
-両側とも純正にする。純正のシステムを更新するときも、先に行う。
+`open-nanokvm-atx stock`で純正を起動し、そこで次を動かす。
 
 ```sh
-ssh root@本体 out/install.sh remove
+/open-nanokvm-atx/open-nanokvm-atx remove
 ```
 
-## ログを読む
-
-動いている間はメニューの「Show KVM log」で見る。つながらずに純正へ戻ったときは、次で見る。電源を切ると消える。
-
-```sh
-ssh root@本体 out/install.sh log
-```
+終わるまで数秒、電源を切らない。起動に使うイメージは、どれも入れる前と同じに戻る。その間に変えた設定は残る。
 
 ## 起動しなくなったとき
 
-公式の[書き込み手順](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/faq.html#Image-Burning-Methods)のうち、AXDLを使う方法で純正のイメージを書く。SoC内蔵ROMの機能なので、eMMCの中身に関係なく使える。
+上から順に試す。
+
+1. **電源を入れ直す。** 最後にログインできたリリースが起動する。
+2. **そのまま16分待つ。** ページが応答しなければ、純正に移る。
+3. **USRボタンを押しながら電源を入れ、5秒で離す。** 純正が起動する。ネットワークがつながらないときの逃げ道。
+4. **純正にも入れないとき:** [公式の手順](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/faq.html#Image-Burning-Methods)の`USB Burning`で、eMMCをPCから書き直す。ボタンは、橙色のLEDが消えるまで押し続ける。このシステムにSSHで入れるなら、ボタンの代わりに`touch /boot/rec`と`open-nanokvm-atx stock`でもよい。書き直さずにやめるときは、電源を入れ直して`rm /boot/rec`。
+5. **何も起動しないとき:** 同じページの`AXDL Burning`で書き直す。チップに焼き込まれた機能なので、eMMCの中身が壊れていても使える。公式の道具はWindows用で、Linuxで動く[axdl-rs](https://github.com/ciniml/axdl-rs)もある。
+
+4と5で公式のイメージを書くと、設定も消えて、買ったときの状態になる。控えは、そのあと4の手順で現れたディスクに書き戻す。
+
+```sh
+gunzip -c kvm.img.gz | sudo dd of=/dev/sdX bs=4M conv=fsync    # sdXは、現れたディスク
+```
+
+3から5は、本体ではまだ確かめていない。

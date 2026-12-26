@@ -4,18 +4,17 @@
 
 use std::{
     io,
-    os::fd::{FromRawFd, OwnedFd, RawFd},
-    time::Duration,
+    os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
 };
 
 use rustix::{
-    event::{PollFd, PollFlags, Timespec, poll},
     fs::{Mode, OFlags, open},
     ioctl::{self, Setter, Updater, opcode},
 };
 
 const DEVICE: &str = "/dev/video0";
-const BUFFERS: u32 = 4;
+/// 圧縮している1枚、書き込んでいる1枚、次に使う1枚と、余裕の2枚
+const BUFFERS: u32 = 5;
 
 const CAPTURE: u32 = 1; // V4L2_BUF_TYPE_VIDEO_CAPTURE
 const MMAP: u32 = 1; // V4L2_MEMORY_MMAP
@@ -147,30 +146,17 @@ impl Capture {
         Ok(())
     }
 
-    /// 最新のフレームが入ったバッファーの番号。時間内に届かなければNoneを返す。
-    pub fn newest(&self, limit: Duration) -> io::Result<Option<usize>> {
-        let limit = Timespec {
-            tv_sec: limit.as_secs() as i64,
-            tv_nsec: limit.subsec_nanos().into(),
-        };
+    /// 届いているうちで最新のフレームが入った、バッファーの番号。
+    pub fn newest(&self) -> io::Result<Option<usize>> {
         let mut newest = None;
-        while newest.is_none() {
-            if poll(
-                &mut [PollFd::new(&self.device, PollFlags::IN)],
-                Some(&limit),
-            )? == 0
-            {
-                return Ok(None);
-            }
-            while let Some((index, broken)) = self.take()? {
-                let old = if broken {
-                    Some(index)
-                } else {
-                    newest.replace(index)
-                };
-                if let Some(old) = old {
-                    self.give_back(old)?;
-                }
+        while let Some((index, broken)) = self.take()? {
+            let old = if broken {
+                Some(index)
+            } else {
+                newest.replace(index)
+            };
+            if let Some(old) = old {
+                self.give_back(old)?;
             }
         }
         Ok(newest)
@@ -187,6 +173,13 @@ impl Capture {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
             Err(error) => Err(error),
         }
+    }
+}
+
+/// フレームが届くと読めるようになる。
+impl AsFd for Capture {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.device.as_fd()
     }
 }
 

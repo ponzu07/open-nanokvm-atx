@@ -1,0 +1,35 @@
+#!/bin/sh
+# PiKVMのユニットより先に、利用者、設定、装置の名前を用意する(pikvm.service)。何度動かしてもよい
+set -eu
+cd /usr/lib/kvmd
+atx=/sys/kernel/config/gpio-aggregator/atx
+
+systemd-sysusers "$PWD/sysusers.conf"
+systemd-tmpfiles --create "$PWD/tmpfiles.conf"
+# NanoKVMのページで置いたイメージは、rootのもの。ここでも、PCから書き込んだり、消したりできるようにする。
+# ほかの利用者が読めないファイルと、下にマウントしたNASなどの中は、そのままにする
+find /data -xdev -user root -perm -o+r ! -type l -exec chgrp kvmd {} + -exec chmod g+w {} + || :
+# ページに出すホスト名。書いてすぐに電源が切れると空のまま残るので、空でも書く
+[ -s /etc/kvmd/meta.yaml ] || echo 'server: {host: "@auto"}' > /etc/kvmd/meta.yaml
+# Aboutに、機種とファームウェアの版として出る
+cat > /run/kvmd/platform << END
+PIKVM_MODEL=NanoKVM-Pro
+PIKVM_VIDEO=ATX
+PIKVM_BOARD=$(cat /etc/open-nanokvm-atx/version)
+END
+
+install -D -m 644 udev.rules /run/udev/rules.d/60-kvmd.rules
+udevadm control --reload
+
+# ATXの4本の線は、別々のチップにある。main.yamlに書いた番号の順に、1つのチップにまとめる
+if [ ! -e $atx ]; then
+    mkdir $atx
+    n=0
+    for line in atx-power atx-reset atx-power-led atx-hdd-led; do
+        mkdir $atx/line$n
+        echo $line > $atx/line$n/key
+        n=$((n + 1))
+    done
+fi
+[ "$(cat $atx/live)" = 1 ] || echo 1 > $atx/live
+udevadm settle

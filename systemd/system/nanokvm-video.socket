@@ -1,0 +1,9 @@
+[Unit]
+Description=Sockets of the video program
+
+[Socket]
+# プログラムは、この順に受け取る
+ListenStream=/run/kvm/video.sock
+ListenStream=/run/kvm/vin_snapshot.sock
+SocketMode=0660
+SocketGroup=video

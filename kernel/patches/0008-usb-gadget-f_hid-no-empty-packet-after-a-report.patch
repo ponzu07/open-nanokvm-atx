@@ -1,0 +1,39 @@
+From: Maxim Devaev <mdevaev@gmail.com>
+Subject: [PATCH] usb: gadget: f_hid: no empty packet after a report
+
+This reverts commit fd6820af0ac9cd197a918e07b490a654e41fc351.
+
+It breaks something inside ATEN machinery, also it seems it generates
+some garbage input in some UEFIs.
+
+Link: https://github.com/pikvm/pikvm/issues/1706
+[open-nanokvm-atx: patch 1006 of linux-rpi-pikvm in pikvm/packages. A
+ control reply still needs the empty packet if the host has asked for more:
+ Windows asks for 64 bytes more than the report descriptor has, and would
+ wait for the end of one that is exactly 64 bytes long.]
+---
+ drivers/usb/gadget/function/f_hid.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
+--- a/drivers/usb/gadget/function/f_hid.c
++++ b/drivers/usb/gadget/function/f_hid.c
+@@ -559,7 +559,7 @@ try_again:
+ 	}
+ 
+ 	req->status   = 0;
+-	req->zero     = 1;
++	req->zero     = 0;
+ 	req->length   = count;
+ 	req->complete = f_hidg_req_complete;
+ 	req->context  = hidg;
+@@ -1026,7 +1026,7 @@ stall:
+ 	return -EOPNOTSUPP;
+ 
+ respond:
+-	req->zero = 1;
++	req->zero = length < __le16_to_cpu(ctrl->wLength);
+ 	req->length = length;
+ 	status = usb_ep_queue(cdev->gadget->ep0, req, GFP_ATOMIC);
+ 	if (status < 0)
+--

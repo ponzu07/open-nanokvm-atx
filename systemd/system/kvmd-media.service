@@ -1,0 +1,13 @@
+[Unit]
+Description=PiKVM - Media proxy server
+After=kvmd.service
+
+[Service]
+User=kvmd-media
+ExecStart=/usr/bin/python3 -Im kvmd.apps.media --run
+Restart=always
+RestartSec=3
+TimeoutStopSec=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes

@@ -45,6 +45,27 @@
 		method = "smc";
 	};
 
+	/*
+	 * 120度で、センサーがSoCを直接リセットするようにしてある。その前に、書きかけの
+	 * ファイルを残さずに再起動する。自分の電源を切れない基板なので、停止は選べない。
+	 */
+	thermal-zones {
+		soc-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&tsensor>;
+			critical-action = "reboot";
+
+			trips {
+				soc-critical {
+					temperature = <110000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+	};
+
 	timer {
 		compatible = "arm,armv8-timer";
 		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
@@ -87,6 +108,18 @@
 			clocks = <&cpu_clk AX630C_CLK_EMMC_CARD_EB>;
 		};
 
+		/* 2つ目は、個体ごとの補正値。SPLがヒューズから読んで、内蔵RAMに置く。 */
+		tsensor: temperature-sensor@2000000 {
+			compatible = "axera,ax630c-tsensor";
+			reg = <0x0 0x2000000 0x0 0x1000>,
+			      <0x0 0x790 0x0 0x4>;
+			clocks = <&common_clk AX630C_CLK_THM_EB>,
+				 <&common_clk AX630C_PCLK_THM_EB>;
+			resets = <&common_clk AX630C_RST_COMM_THM0>,
+				 <&common_clk AX630C_RST_COMM_THM1>;
+			#thermal-sensor-cells = <0>;
+		};
+
 		pllc_clk: clock-controller@2210000 {
 			compatible = "axera,ax630c-pllc-clk", "syscon";
 			reg = <0x0 0x2210000 0x0 0x10000>;
@@ -110,7 +143,8 @@
 
 		/*
 		 * 次にどちらの側から起動するかを、SPLがここで決める。リセットでは消えない。
-		 * ほかのビットは、起動の途中の記録に使われている。
+		 * trialは自作のloaderが読む印で、SPLは見ない。ほかのビットは、起動の途中の
+		 * 記録に使われている。
 		 */
 		gpio@2390024 {
 			compatible = "axera,ax630c-boot-flags";
@@ -120,8 +154,12 @@
 			reg-names = "dat", "set", "clr";
 			gpio-controller;
 			#gpio-cells = <2>;
-			gpio-line-names = "", "", "", "boot-b", "boot-a-ok", "boot-b-ok";
-			gpio-reserved-ranges = <0 3>, <6 26>;
+			gpio-line-names =
+				"", "", "boot-a", "boot-b", "boot-a-ok", "boot-b-ok", "", "",
+				"", "", "", "", "", "", "", "",
+				"", "", "", "", "", "", "", "",
+				"", "", "", "", "trial";
+			gpio-reserved-ranges = <0 2>, <6 22>, <29 3>;
 		};
 
 		dphytx: syscon@23f1000 {
@@ -185,15 +223,19 @@
 			};
 		};
 
-		/* リセット直後の208MHzのままだと、4Kの符号化が24fpsで頭打ちになる。 */
+		/* 1画素に、映像は1クロック、JPEGは1.5クロックかかる。純正と同じ533MHzで動かす。 */
 		venc: video-encoder@4010000 {
 			compatible = "axera,ax630c-vc8000e";
-			reg = <0x0 0x4010000 0x0 0x10000>;
-			interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&vpu_clk AX630C_CLK_VENC_EB>;
-			assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
-			assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
-			resets = <&vpu_clk AX630C_RST_VPU_VENC>;
+			/* 映像(H.264とH.265)、JPEGの順 */
+			reg = <0x0 0x4010000 0x0 0x10000>, <0x0 0x4000000 0x0 0x10000>;
+			interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 91 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&vpu_clk AX630C_CLK_VENC_EB>, <&vpu_clk AX630C_CLK_JENC_EB>;
+			assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>,
+					  <&vpu_clk AX630C_CLK_JENC_SRC_SEL>;
+			assigned-clock-parents = <&common_clk AX630C_NPLL_533M>,
+						 <&common_clk AX630C_NPLL_533M>;
+			resets = <&vpu_clk AX630C_RST_VPU_VENC>, <&vpu_clk AX630C_RST_VPU_JENC>;
 		};
 
 		vpu_clk: clock-controller@4030000 {
@@ -284,6 +326,18 @@
 			#size-cells = <0>;
 		};
 
+		i2c7: i2c@4857000 {
+			compatible = "snps,designware-i2c";
+			reg = <0x0 0x4857000 0x0 0x400>;
+			interrupts = <GIC_SPI 142 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_I2C_MST7_EB>,
+				 <&periph_clk AX630C_PCLK_I2C_MST7_EB>;
+			clock-names = "ref", "pclk";
+			resets = <&periph_clk AX630C_RST_PERIPH_I2C7>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
 		periph_clk: clock-controller@4870000 {
 			compatible = "axera,ax630c-periph-clk", "syscon";
 			reg = <0x0 0x4870000 0x0 0x10000>;
@@ -298,6 +352,32 @@
 			reg-io-width = <4>;
 			clock-frequency = <208000000>;
 			interrupts = <GIC_SPI 118 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		uart1: serial@4881000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x0 0x4881000 0x0 0x400>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			interrupts = <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_UART1_EB>,
+				 <&periph_clk AX630C_PCLK_UART1_EB>;
+			clock-names = "baudclk", "apb_pclk";
+			resets = <&periph_clk AX630C_RST_PERIPH_AX_UART1_PRESET>,
+				 <&periph_clk AX630C_RST_PERIPH_AX_UART1>;
+		};
+
+		uart2: serial@4882000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x0 0x4882000 0x0 0x400>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			interrupts = <GIC_SPI 120 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_clk AX630C_CLK_UART2_EB>,
+				 <&periph_clk AX630C_PCLK_UART2_EB>;
+			clock-names = "baudclk", "apb_pclk";
+			resets = <&periph_clk AX630C_RST_PERIPH_AX_UART2_PRESET>,
+				 <&periph_clk AX630C_RST_PERIPH_AX_UART2>;
 		};
 
 		gpio2: gpio@6000000 {
@@ -384,6 +464,8 @@
 				phy_type = "utmi";
 				maximum-speed = "high-speed";
 				snps,dis-u2-freeclk-exists-quirk;
+				/* 純正と同じく、USB 2.0として名乗る。これがないと、PCに省電力の機能(LPM)も見せる。 */
+				snps,usb2-gadget-lpm-disable;
 			};
 		};
 

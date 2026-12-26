@@ -28,6 +28,9 @@
 #define BL31_BASE			UL(0x40040000)
 #define BL31_LIMIT			UL(0x40080000)
 #define BL33_BASE			UL(0x5c000400)
+/* Mapped as one block to write BL33 */
+#define LOADER_BLOCK			UL(0x5c000000)
+#define LOADER_BLOCK_SIZE		UL(0x200000)
 
 #define PLAT_PHY_ADDR_SPACE_SIZE	(ULL(1) << 32)
 #define PLAT_VIRT_ADDR_SPACE_SIZE	(ULL(1) << 32)

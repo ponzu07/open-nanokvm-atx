@@ -1,0 +1,6 @@
+[Service]
+ExecStartPre=/bin/mkdir -p /etc/kvmadmin
+ExecStart=/bin/sleep infinity
+
+[Install]
+WantedBy=multi-user.target

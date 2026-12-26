@@ -14,17 +14,19 @@ The Kconfig entries are from open-nanokvm-pro
  drivers/gpio/Makefile                        |   1 +
  drivers/media/platform/Kconfig               |   1 +
  drivers/media/platform/Makefile              |   1 +
- drivers/misc/Kconfig                         |   8 ++++++++
+ drivers/misc/Kconfig                         |   9 +++++++++
  drivers/misc/Makefile                        |   1 +
  drivers/net/ethernet/stmicro/stmmac/Kconfig  |  10 ++++++++++
  drivers/net/ethernet/stmicro/stmmac/Makefile |   1 +
  drivers/pinctrl/Kconfig                      |   1 +
  drivers/pinctrl/Makefile                     |   1 +
+ drivers/thermal/Kconfig                      |   9 +++++++++
+ drivers/thermal/Makefile                     |   1 +
  drivers/usb/dwc3/Kconfig                     |  14 ++++++++++++++
  drivers/usb/dwc3/Makefile                    |   1 +
  drivers/watchdog/Kconfig                     |  18 ++++++++++++++++++
  drivers/watchdog/Makefile                    |   1 +
- 17 files changed, 78 insertions(+)
+ 19 files changed, 89 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/Makefile b/arch/arm64/boot/dts/Makefile
 --- a/arch/arm64/boot/dts/Makefile
@@ -121,17 +123,18 @@ diff --git a/drivers/media/platform/Makefile b/drivers/media/platform/Makefile
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
-@@ -456,6 +456,14 @@ config LATTICE_ECP3_CONFIG
+@@ -456,6 +456,15 @@ config LATTICE_ECP3_CONFIG
  
  	  If unsure, say N.
  
 +config LT6911_MANAGE
-+	tristate "Lontium LT6911UXC HDMI receiver management"
-+	depends on I2C && GPIOLIB && OF
++	bool "Lontium LT6911UXC HDMI receiver management"
++	depends on I2C=y && GPIOLIB && OF && PROC_FS
 +	help
-+	  Powers the Lontium LT6911UXC HDMI-to-MIPI bridge and the splitter
-+	  of the Sipeed NanoKVM-Pro, and tells userspace the incoming video
-+	  mode. The video itself goes through the SoC's CSI-2 receiver.
++	  Powers the Lontium LT6911UXC HDMI-to-MIPI bridge and the splitter of
++	  the Sipeed NanoKVM-Pro, tells userspace the incoming video mode and
++	  changes the EDID, all through /proc/lt6911_info. The video itself
++	  goes through the SoC's CSI-2 receiver.
 +
  config SRAM
  	bool "Generic on-chip SRAM driver"
@@ -200,6 +203,33 @@ diff --git a/drivers/pinctrl/Makefile b/drivers/pinctrl/Makefile
  obj-y				+= bcm/
  obj-$(CONFIG_PINCTRL_BERLIN)	+= berlin/
  obj-y				+= cirrus/
+diff --git a/drivers/thermal/Kconfig b/drivers/thermal/Kconfig
+--- a/drivers/thermal/Kconfig
++++ b/drivers/thermal/Kconfig
+@@ -436,3 +436,12 @@ config AMLOGIC_THERMAL
++config AXERA_THERMAL
++	bool "Axera AX630C temperature sensor"
++	depends on COMMON_CLK_AX630C && THERMAL_OF
++	help
++	  The temperature sensor inside the Axera AX630C and the rest of the
++	  AX620E family, for /sys/class/thermal. The first-stage loader allows
++	  the sensor to reset the chip, and this driver sets the temperature
++	  at which it does.
++
+ menu "Intel thermal drivers"
+ depends on X86 || X86_INTEL_QUARK || COMPILE_TEST
+ source "drivers/thermal/intel/Kconfig"
+diff --git a/drivers/thermal/Makefile b/drivers/thermal/Makefile
+--- a/drivers/thermal/Makefile
++++ b/drivers/thermal/Makefile
+@@ -64,6 +64,7 @@ obj-y				+= mediatek/
+ obj-$(CONFIG_GENERIC_ADC_THERMAL)	+= thermal-generic-adc.o
+ obj-$(CONFIG_UNIPHIER_THERMAL)	+= uniphier_thermal.o
+ obj-$(CONFIG_AMLOGIC_THERMAL)     += amlogic_thermal.o
++obj-$(CONFIG_AXERA_THERMAL)	+= axera_thermal.o
+ obj-$(CONFIG_SPRD_THERMAL)	+= sprd_thermal.o
+ obj-$(CONFIG_KHADAS_MCU_FAN_THERMAL)	+= khadas_mcu_fan.o
+ obj-$(CONFIG_LOONGSON2_THERMAL)	+= loongson2_thermal.o
 diff --git a/drivers/usb/dwc3/Kconfig b/drivers/usb/dwc3/Kconfig
 --- a/drivers/usb/dwc3/Kconfig
 +++ b/drivers/usb/dwc3/Kconfig

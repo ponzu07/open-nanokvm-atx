@@ -1,0 +1,11 @@
+[Unit]
+Description=Boot partition, shared with the stock system
+Wants=systemd-fsck@dev-mmcblk0p16.service
+After=systemd-fsck@dev-mmcblk0p16.service
+
+[Mount]
+What=/dev/mmcblk0p16
+Where=/boot
+Type=vfat
+# flush: 閉じたファイルを、30秒待たずに書く
+Options=noatime,umask=022,utf8,flush

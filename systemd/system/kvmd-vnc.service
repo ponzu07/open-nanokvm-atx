@@ -1,0 +1,15 @@
+[Unit]
+Description=PiKVM - VNC server
+After=kvmd.service
+
+[Service]
+User=kvmd-vnc
+LoadCredential=server.crt:/etc/kvm/server.crt
+LoadCredential=server.key:/etc/kvm/server.key
+ExecStart=/usr/bin/python3 -Im kvmd.apps.vnc --run
+Restart=always
+RestartSec=3
+TimeoutStopSec=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes

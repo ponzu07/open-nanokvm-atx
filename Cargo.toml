@@ -11,6 +11,10 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+# 本体をまねる試験は、64MiBの区画を何度も読む
+[profile.dev.package.open-nanokvm-atx]
+opt-level = 1
+
 [profile.release]
 lto = true
 codegen-units = 1

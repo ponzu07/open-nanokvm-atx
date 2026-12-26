@@ -1,0 +1,5 @@
+# 純正と同じ時刻サーバー。Debianの既定のものと、DHCPで配られたものも使う
+server time.windows.com iburst
+server time.cloudflare.com iburst
+server time.apple.com iburst
+server time.google.com iburst

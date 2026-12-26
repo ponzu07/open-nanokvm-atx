@@ -1,0 +1,7 @@
+[Unit]
+Description=Settings of the server, shared with the stock system
+
+[Mount]
+What=/stock/etc/kvm
+Where=/etc/kvm
+Options=bind,rw

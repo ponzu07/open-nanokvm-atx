@@ -1,0 +1,7 @@
+[Unit]
+Description=Copy changed settings to the stock system
+
+[Service]
+PrivateMounts=yes
+ExecStart=/usr/lib/nanokvm/nanokvm-host settings watch
+Restart=on-failure

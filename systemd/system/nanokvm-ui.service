@@ -1,0 +1,40 @@
+[Unit]
+Description=Display and USR button
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+# 画面とボタンの装置と、設定のファイルだけを、サービスのユーザーに渡す
+ExecStartPre=+/usr/lib/nanokvm/nanokvm-ui grant
+ExecStart=/usr/lib/nanokvm/nanokvm-ui
+ExecStopPost=-/usr/lib/nanokvm/nanokvm-ui off
+Restart=always
+RestartSec=1
+RuntimeDirectory=nanokvm-ui
+DynamicUser=yes
+# 映像プログラムと、PiKVMのuStreamerに、映像の送り具合を聞く
+SupplementaryGroups=video kvmd
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-7 rw
+DeviceAllow=char-gpiochip rw
+# パスワードや証明書がある場所なので、設定のファイルだけを見せる
+TemporaryFileSystem=/etc/kvm:ro
+BindPaths=-/etc/kvm/kvm_ui.toml
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077

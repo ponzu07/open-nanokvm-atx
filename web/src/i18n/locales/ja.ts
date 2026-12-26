@@ -1,0 +1,272 @@
+const ja = {
+  translation: {
+    head: {
+      desktop: 'リモートデスクトップ',
+      login: 'ログイン',
+      changePassword: 'パスワード変更',
+      terminal: 'ターミナル',
+      wifi: 'Wi-Fi'
+    },
+    auth: {
+      login: 'ログイン',
+      placeholderUsername: 'ユーザー名を入力してください',
+      placeholderPassword: 'パスワードを入力してください',
+      placeholderPassword2: '再度パスワードを入力してください',
+      noEmptyUsername: 'ユーザー名は空にできません',
+      noEmptyPassword: 'パスワードは空にできません',
+      noAccount:
+        'ユーザー情報の取得に失敗しました。ウェブページをリフレッシュするか、パスワードをリセットしてください。',
+      invalidUser: '無効なユーザー名またはパスワード',
+      error: '予期しないエラー',
+      changePassword: 'パスワード変更',
+      changePasswordDesc:
+        'デバイスのセキュリティのために、ウェブログインのパスワードを変更してください。',
+      differentPassword: 'パスワードが一致しません',
+      illegalUsername: 'ユーザー名に不正な文字が含まれています',
+      illegalPassword: 'パスワードに不正な文字が含まれています',
+      forgetPassword: 'パスワードを忘れた',
+      ok: 'OK',
+      cancel: 'キャンセル',
+      loginButtonText: 'ログイン'
+    },
+    wifi: {
+      title: 'Wi-Fi',
+      description: 'Configure Wi-Fi for NanoKVM',
+      success: 'Please check the network status of NanoKVM and visit the new IP address.',
+      failed: 'Operation failed, please try again.',
+      confirmBtn: 'Ok',
+      finishBtn: 'Finished'
+    },
+    screen: {
+      video: 'ビデオモード',
+      quality: '品質',
+      qualityLossless: 'ロスレス',
+      qualityHigh: '高い',
+      qualityMedium: '中くらい',
+      qualityLow: '低い',
+      rotation: '回転',
+      resetHdmi: 'Reset HDMI',
+      connectionLost: '接続が切れました。つなぎ直しています...'
+    },
+    keyboard: {
+      paste: '貼り付け',
+      tips: '標準的なキーボードの文字と記号のみがサポートされています',
+      placeholder: '入力してください',
+      submit: '送信',
+      virtual: 'キーボード',
+      mobile: {
+        open: 'スマホのキーボードで入力',
+        close: 'キーボードを閉じる',
+        unicode: '日本語をそのまま送る(接続先がLinuxのとき)',
+        asciiOnly:
+          '日本語は送っていません。「あ」を押すと、日本語もそのまま送ります(接続先がLinuxのとき)。'
+      },
+      ctrlaltdel: 'Ctrl+Alt+Del'
+    },
+    mouse: {
+      default: 'デフォルトカーソル',
+      pointer: 'ポインターカーソル',
+      cell: 'セルカーソル',
+      text: 'テキストカーソル',
+      grab: 'つかむカーソル',
+      hide: 'カーソルを非表示',
+      mode: 'マウスモード',
+      absolute: '絶対モード',
+      relative: '相対モード',
+      requestPointer:
+        '相対モードを使用中です。デスクトップをクリックしてマウスポインタを取得してください。',
+      resetHid: 'HIDをリセット'
+    },
+    image: {
+      title: 'イメージ',
+      loading: '読み込み中...',
+      empty: '見つかりませんでした',
+      fetchError: 'イメージの一覧を取得できませんでした。ページを読み込み直してください',
+      uploadError: 'アップロードに失敗しました。もう一度お試しください',
+      mountFailed: 'マウントに失敗しました',
+      mountDesc:
+        '一部のシステムでは、イメージをマウントする前にリモートホストで仮想ディスクをアンマウントする必要があります。',
+      unmountFailed: 'アンマウント失敗',
+      unmountDesc:
+        '一部のシステムでは、イメージをアンマウントする前にリモートホストで手動で取り出す必要があります。',
+      checksum: 'チェックサム',
+      checksumFailed: 'チェックサムの計算に失敗しました。もう一度お試しください。'
+    },
+    script: {
+      title: 'スクリプト',
+      upload: 'アップロード',
+      run: '実行',
+      runBackground: 'バックグラウンドで実行',
+      runFailed: '実行に失敗しました',
+      attention: '注意',
+      delDesc: 'このファイルを削除してもよろしいですか？',
+      confirm: 'はい',
+      cancel: 'いいえ',
+      delete: '削除',
+      close: '閉じる'
+    },
+    terminal: {
+      title: 'ターミナル',
+      nanokvm: 'NanoKVMターミナル',
+      serial: 'シリアルポートターミナル',
+      serialPort: 'シリアルポート',
+      serialPortPlaceholder: 'シリアルポートを入力してください',
+      baudrate: 'ボーレート',
+      confirm: 'OK',
+      closed: '接続が切れました。ページを読み込み直すと、もう一度開きます'
+    },
+    wol: {
+      title: 'Wake-on-LAN',
+      sending: 'コマンドを送信中...',
+      sent: 'コマンドを送信しました',
+      input: 'MACを入力してください',
+      ok: 'OK'
+    },
+    power: {
+      title: '電源',
+      reset: 'リセット',
+      power: '電源',
+      powerShort: '電源（短いクリック）',
+      powerLong: '電源（長いクリック）',
+      failed: 'ボタンを押せませんでした'
+    },
+    settings: {
+      title: 'Settings',
+      about: {
+        title: 'NanoKVMについて',
+        information: '情報',
+        ip: 'IP',
+        mdns: 'mDNS',
+        application: 'アプリケーションバージョン',
+        applicationTip: 'NanoKVM web application version',
+        image: 'イメージバージョン',
+        imageTip: 'NanoKVM system image version',
+        deviceKey: 'デバイスキー',
+        community: 'コミュニティ',
+        pikvm: {
+          title: 'PiKVMに切り替え',
+          attention: '注意',
+          desc1: '現在のシステムをPiKVMに切り替えてもよろしいですか？',
+          desc2: 'システム切り替え後、デバイスは自動的に再起動します。',
+          needPassword:
+            '先に初期パスワードを変更してください。PiKVMも同じアカウントでログインします。',
+          confirm: '確認'
+        }
+      },
+      appearance: {
+        title: 'Appearance',
+        display: 'Display',
+        language: 'Language',
+        menuBar: 'Menu Bar',
+        menuBarDesc: 'Display icons in the menu bar'
+      },
+      device: {
+        title: 'Device',
+        oled: {
+          title: 'OLED',
+          description: 'OLED screen automatically sleep',
+          0: 'Never',
+          15: '15 sec',
+          30: '30 sec',
+          60: '1 min',
+          180: '3 min',
+          300: '5 min',
+          600: '10 min',
+          1800: '30 min',
+          3600: '1 hour'
+        },
+        scheduledScreenOff: {
+          title: '画面オフのスケジュール',
+          description: '指定した時間帯に Desk の画面をオフにします',
+          start: '開始',
+          end: '終了',
+          invalidRange: '開始時刻と終了時刻は異なる時刻にしてください。',
+          saveFailed: '画面オフのスケジュール設定を保存できませんでした。'
+        },
+        wifi: {
+          title: 'Wi-Fi',
+          description: 'Configure Wi-Fi'
+        },
+        led: {
+          title: 'LEDストリップ',
+          description: 'LEDストリップの設定'
+        },
+        disk: 'Virtual Disk',
+        diskDesc: 'Mount virtual U-disk on the remote host',
+        diskFailed: '仮想ディスクを切り替えられませんでした',
+        network: 'Virtual Network',
+        networkDesc: 'Mount virtual network card on the remote host'
+      },
+      screen: {
+        edid: {
+          invalid: '正しいEDIDファイルではありません(256バイトで、チェックサムも合うもの)。'
+        }
+      },
+      tailscale: {
+        title: 'Tailscale',
+        restart: 'Are you sure to restart Tailscale?',
+        stop: 'Are you sure to stop Tailscale?',
+        stopDesc: 'Log out Tailscale and disable its automatic startup on boot.',
+        loading: '読み込み中...',
+        notInstall: 'Tailscaleが見つかりません！インストールしてください。',
+        install: 'インストール',
+        installing: 'インストール中',
+        failed: 'インストールに失敗しました',
+        retry: 'ページをリフレッシュして再試行してください。または手動でインストールしてください',
+        download: 'インストールパッケージをダウンロードして',
+        package: '解凍してください',
+        upTailscale: 'tailscaleをNanoKVMのディレクトリ/usr/bin/にアップロードしてください',
+        upTailscaled: 'tailscaledをNanoKVMのディレクトリ/usr/sbin/にアップロードしてください',
+        refresh: '現在のページをリフレッシュします',
+        notLogin:
+          'デバイスはまだバインドされていません。ログインしてこのデバイスをアカウントにバインドしてください。',
+        urlPeriod: 'このURLは10分間有効です',
+        login: 'ログイン',
+        loginSuccess: 'ログイン成功',
+        enable: 'Tailscaleを有効化',
+        deviceName: 'デバイス名',
+        deviceIP: 'デバイスIP',
+        account: 'アカウント',
+        logout: 'ログアウト',
+        okBtn: 'Yes',
+        cancelBtn: 'No'
+      },
+      update: {
+        title: 'アップデートの確認',
+        queryFailed: 'バージョンの取得に失敗しました',
+        updateFailed: '更新に失敗しました。再試行してください。',
+        isLatest: '最新のバージョンを既に持っています。',
+        available: 'アップデートが利用可能です。更新してもよろしいですか？',
+        trial: 'KVMが再起動します。15分以内にログインし直さないと、今のバージョンに戻ります。',
+        reverted:
+          'バージョン{{version}}は、起動しなかったか、15分以内にログインがなかったため、前のバージョンに戻りました。',
+        updating: '更新を開始しました。お待ちください...',
+        confirm: '確認',
+        cancel: 'キャンセル',
+        manual: {
+          title: 'ファイルから更新',
+          desc: '更新パッケージをアップロードします。',
+          upload: 'パッケージを選ぶ',
+          inspectFailed: '更新パッケージを受け付けられませんでした。',
+          installFailed: '更新を始められませんでした。',
+          confirmTitle: '更新パッケージをインストールしますか?',
+          confirmDesc: 'パッケージを受け取り、中身を確かめました。',
+          install: 'インストール',
+          version: 'インストールするバージョン: {{version}}',
+          size: 'パッケージの大きさ: {{size}}',
+          finished: '更新が完了しました。',
+          refresh: 'ページを読み込み直す'
+        }
+      },
+      account: {
+        title: 'Account',
+        webAccount: 'Web Account Name',
+        password: 'Password',
+        updateBtn: 'Update',
+        logoutBtn: 'Logout'
+      }
+    }
+  }
+};
+
+export default ja;

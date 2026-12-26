@@ -1,0 +1,148 @@
+NanoKVMのページで決めた名前とパスワードを、そのまま使えるようにする(元は、小文字の名前とASCIIのパスワードだけ)。
+パスワードの当てずっぽうを遅らせる。ログインできたことを、open-nanokvm-atx guardに知らせる。
+
+diff --git a/configs/nginx/kvmd.ctx-server.conf b/configs/nginx/kvmd.ctx-server.conf
+--- a/configs/nginx/kvmd.ctx-server.conf
++++ b/configs/nginx/kvmd.ctx-server.conf
+@@ -11,6 +11,7 @@ location = /auth_check {
+ 	proxy_pass http://kvmd/auth/check;
+ 	proxy_pass_request_body off;
+ 	proxy_set_header Content-Length "";
++	proxy_set_header X-Real-IP $remote_addr;
+ 	auth_request off;
+ }
+ 
+diff --git a/kvmd/apps/kvmd/api/auth.py b/kvmd/apps/kvmd/api/auth.py
+--- a/kvmd/apps/kvmd/api/auth.py
++++ b/kvmd/apps/kvmd/api/auth.py
+@@ -20,7 +20,12 @@
+ # ========================================================================== #
+ 
+ 
++import asyncio
+ import base64
++import contextlib
++import weakref
++
++from typing import AsyncGenerator
+ 
+ from aiohttp.web import Request
+ from aiohttp.web import Response
+@@ -40,6 +45,8 @@ from ....validators.auth import valid_passwd
+ from ....validators.auth import valid_expire
+ from ....validators.auth import valid_auth_token
+ 
++from ....plugins.auth.nanokvm import mark_login
++
+ from ..auth import AuthManager
+ 
+ 
+@@ -47,15 +54,31 @@ from ..auth import AuthManager
+ _COOKIE_AUTH_TOKEN = "auth_token"
+ 
+ 
++_guess_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
++
++
++@contextlib.asynccontextmanager
++async def _guess(req: Request) -> AsyncGenerator[None]:
++    # Passwords from one address are checked one after the other,
++    # and a wrong one makes the next one wait
++    async with _guess_locks.setdefault(req.headers.get("X-Real-IP", ""), asyncio.Lock()):
++        try:
++            yield
++        except ForbiddenError:
++            await asyncio.sleep(2)
++            raise
++
++
+ async def _check_xhdr(auth: AuthManager, _: HttpExposed, req: Request) -> bool:
+     user = req.headers.get("X-KVMD-User", "")
+     if user:
+         user = valid_user(user)
+         passwd = req.headers.get("X-KVMD-Passwd", "")
+         set_request_auth_info(req, f"{user} (xhdr)")
+-        if (await auth.authorize(user, valid_passwd(passwd))):
+-            return True
+-        raise ForbiddenError()
++        async with _guess(req):
++            if (await auth.authorize(user, valid_passwd(passwd))):
++                return True
++            raise ForbiddenError()
+     return False
+ 
+ 
+@@ -75,14 +98,15 @@ async def _check_basic(auth: AuthManager, _: HttpExposed, req: Request) -> bool:
+     basic_auth = req.headers.get("Authorization", "")
+     if basic_auth and basic_auth[:6].lower() == "basic ":
+         try:
+-            (user, passwd) = base64.b64decode(basic_auth[6:]).decode("utf-8").split(":")
++            (user, passwd) = base64.b64decode(basic_auth[6:]).decode("utf-8").split(":", 1)
+         except Exception:
+             raise UnauthorizedError()
+         user = valid_user(user)
+         set_request_auth_info(req, f"{user} (basic)")
+-        if (await auth.authorize(user, valid_passwd(passwd))):
+-            return True
+-        raise ForbiddenError()
++        async with _guess(req):
++            if (await auth.authorize(user, valid_passwd(passwd))):
++                return True
++            raise ForbiddenError()
+     return False
+ 
+ 
+@@ -123,18 +147,20 @@ class AuthApi:
+                 name="login redirect",
+                 variants=self.__allow_redirects,
+             )
+-            token = await self.__auth.login(
+-                user=valid_user(params.get("user", "")),
+-                passwd=valid_passwd(params.get("passwd", "")),
+-                expire=valid_expire(params.get("expire", "0")),
+-            )
+-            if token:
+-                if redirect:
+-                    ex = HTTPFound(location=redirect)
+-                    ex.set_cookie(_COOKIE_AUTH_TOKEN, token)
+-                    raise ex
+-                return make_json_response(set_cookies={_COOKIE_AUTH_TOKEN: token})
+-            raise ForbiddenError()
++            async with _guess(req):
++                token = await self.__auth.login(
++                    user=valid_user(params.get("user", "")),
++                    passwd=valid_passwd(params.get("passwd", "")),
++                    expire=valid_expire(params.get("expire", "0")),
++                )
++                if not token:
++                    raise ForbiddenError()
++            mark_login(req.headers.get("X-Real-IP", ""))
++            if redirect:
++                ex = HTTPFound(location=redirect)
++                ex.set_cookie(_COOKIE_AUTH_TOKEN, token)
++                raise ex
++            return make_json_response(set_cookies={_COOKIE_AUTH_TOKEN: token})
+         return make_json_response()
+ 
+     @exposed_http("POST", "/auth/logout", allow_usc=False)
+diff --git a/kvmd/validators/auth.py b/kvmd/validators/auth.py
+--- a/kvmd/validators/auth.py
++++ b/kvmd/validators/auth.py
+@@ -32,7 +32,7 @@ from . import check_re_match
+ # =====
+ @add_validator_magic(128)
+ def valid_user(arg: Any) -> str:
+-    return check_re_match(arg, "username characters", r"^[a-z_]([a-z0-9@._-]*[a-z0-9_-])?$")
++    return check_re_match(arg, "username characters", r"^[^\x00-\x1f\x7f]+\Z")
+ 
+ 
+ @add_validator_magic(4096)
+@@ -42,7 +42,7 @@ def valid_users_list(arg: Any) -> list[str]:
+ 
+ @add_validator_magic(512)
+ def valid_passwd(arg: Any) -> str:
+-    return check_re_match(arg, "passwd characters", r"^[\x20-\x7e]*\Z$", strip=False, hide=True)
++    return check_re_match(arg, "passwd characters", r"^[^\x00-\x1f\x7f]*\Z$", strip=False, hide=True)
+ 
+ 
+ @add_validator_magic(16)

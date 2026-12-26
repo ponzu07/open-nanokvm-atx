@@ -1,5 +1,7 @@
 //! プログラムの間の取り決め。
 
+pub mod video;
+
 /// 設定の1行目。区画に設定が入っているかを見分ける。
 pub const SETTINGS_HEADER: &str = "open-nanokvm-atx 1";
 

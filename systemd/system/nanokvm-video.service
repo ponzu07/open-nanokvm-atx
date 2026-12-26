@@ -1,0 +1,44 @@
+[Unit]
+Description=HDMI capture and video encoding
+Requires=nanokvm-video.socket
+After=nanokvm-video.socket
+# 続けて失敗しても諦めない。諦めると、ソケットまで閉じてしまう
+StartLimitIntervalSec=0
+
+[Service]
+# 圧縮の回路は、渡された番地のメモリーをそのまま読み書きするので、このプログラムにだけ使わせる
+ExecStartPre=-+/usr/bin/chown --reference=/run/nanokvm-video /dev/es_venc /proc/lt6911_info/status /proc/lt6911_info/power
+ExecStart=/usr/lib/nanokvm/nanokvm-video
+Restart=always
+RestartSec=500ms
+WatchdogSec=10
+
+DynamicUser=yes
+User=nanokvm-video
+SupplementaryGroups=video
+RuntimeDirectory=nanokvm-video
+RuntimeDirectoryPreserve=yes
+UMask=0077
+
+DevicePolicy=closed
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-es_venc rw
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

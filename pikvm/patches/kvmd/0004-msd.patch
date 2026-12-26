@@ -1,0 +1,59 @@
+空きより大きいイメージを、送る前に断る。ページは確かめるが、APIとURLからの取り込みは確かめない。
+読めないフォルダーは飛ばす。元はkvmdをrootで動かすので、1つあるだけで、Driveメニューごと使えなくなる。
+
+diff --git a/kvmd/plugins/msd/otg/__init__.py b/kvmd/plugins/msd/otg/__init__.py
+--- a/kvmd/plugins/msd/otg/__init__.py
++++ b/kvmd/plugins/msd/otg/__init__.py
+@@ -401,7 +401,7 @@ class Plugin(BaseMsd):  # pylint: disable=too-many-instance-attributes
+             try:
+                 async with self.__state.locked_only():
+                     self.__state.check_online_disconnected(self.__drive)
+-                    image = await self.__storage.make_image(name)
++                    image = await self.__storage.make_image(name, size)
+ 
+                     await self.__storage.remount_rw(image)
+                     await image.set_complete(False)
+diff --git a/kvmd/plugins/msd/otg/fs.py b/kvmd/plugins/msd/otg/fs.py
+--- a/kvmd/plugins/msd/otg/fs.py
++++ b/kvmd/plugins/msd/otg/fs.py
+@@ -77,7 +77,8 @@ def _list_dir(dir_path: str) -> tuple[list[str], list[str]]:
+             try:
+                 if item.is_dir(follow_symlinks=False):
+                     item.stat()  # Проверяем, не сдохла ли смонтированная NFS
+-                    dirs.append(item.path)
++                    if os.access(item.path, os.R_OK | os.X_OK):  # Here kvmd is not root
++                        dirs.append(item.path)
+                 elif item.is_file(follow_symlinks=False):
+                     files.append(item.path)
+             except Exception:
+diff --git a/kvmd/plugins/msd/otg/storage.py b/kvmd/plugins/msd/otg/storage.py
+--- a/kvmd/plugins/msd/otg/storage.py
++++ b/kvmd/plugins/msd/otg/storage.py
+@@ -34,6 +34,7 @@ from .... import fstab
+ from .... import aiohelpers
+ 
+ from .. import MsdError
++from .. import MsdOperationError
+ from .. import MsdOfflineError
+ from .. import MsdUnknownImageError
+ from .. import MsdImageExistsError
+@@ -290,7 +291,7 @@ class Storage:
+         if image.name in self.__get_images():
+             await image._remove(fatal)  # pylint: disable=protected-access
+ 
+-    async def make_image(self, name: str) -> FileImage:
++    async def make_image(self, name: str, size: int) -> FileImage:
+         _check_image_name(name)
+         root_path = self.__get_root_path()
+         path = os.path.join(root_path, name)
+@@ -298,6 +299,10 @@ class Storage:
+         image = await _make_image(path, name, True, (mnt_path != root_path))
+         if image.name in self.__get_images() or (await image.exists()):
+             raise MsdImageExistsError()
++        st = await aiofiles.os.statvfs(mnt_path)
++        free = st.f_bavail * st.f_frsize
++        if size > free:
++            raise MsdOperationError(f"Not enough free space: {size} bytes needed, {free} bytes left")
+         return image
+ 
+     async def get_image_by_name(self, name: str) -> FileImage:

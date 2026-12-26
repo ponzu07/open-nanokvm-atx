@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare for PiKVM
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# nanokvm.serviceとusbdev.serviceの条件は、この反対
+ExecCondition=/bin/grep -qsx pikvm /etc/open-nanokvm-atx/server.txt
+ExecStartPre=-/usr/lib/nanokvm/make-certificate
+ExecStart=/usr/lib/kvmd/prepare
+ExecStartPost=/usr/bin/systemctl --no-block start pikvm.target
+Restart=on-failure

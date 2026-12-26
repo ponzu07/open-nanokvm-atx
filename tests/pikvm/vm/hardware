@@ -1,0 +1,42 @@
+#!/bin/sh
+# 基板の部品の代わりを用意する。どれもエミュレーターにはない
+set -eu
+
+# ATXの4本の線。基板と同じように、別々のチップにある
+sim=/sys/kernel/config/gpio-sim/board
+mkdir -p $sim/bank0/line7 $sim/bank1/line3 $sim/bank2/line10 $sim/bank2/line11
+echo atx-power > $sim/bank0/line7/name
+echo atx-reset > $sim/bank1/line3/name
+echo atx-hdd-led > $sim/bank2/line10/name
+echo atx-power-led > $sim/bank2/line11/name
+for bank in 0 1 2; do echo 32 > $sim/bank$bank/num_lines; done
+echo 1 > $sim/live
+mkdir /run/test-board
+wire() {
+    ln -s "/sys/devices/platform/$(cat $sim/dev_name)/$(cat "$sim/bank$2/chip_name")/sim_gpio$3" "/run/test-board/$1"
+}
+wire atx-power 0 7
+wire atx-reset 1 3
+wire atx-hdd-led 2 10
+wire atx-power-led 2 11
+# LEDは、消えているときに1と読める
+echo pull-up | tee /run/test-board/atx-hdd-led/pull > /run/test-board/atx-power-led/pull
+
+# HDMIのドライバー
+mount -t tmpfs none /proc/lt6911_info
+echo "NanoKVM_Pro (ATX-T) TEST0001" > /proc/lt6911_info/version
+echo on | tee /proc/lt6911_info/power /proc/lt6911_info/hdmi_power > /proc/lt6911_info/loopout_power
+
+# 温度センサー
+mount -t tmpfs none /sys/class/thermal
+mkdir /sys/class/thermal/thermal_zone0
+echo 61500 > /sys/class/thermal/thermal_zone0/temp
+
+mkdir -p /run/kvm /run/open-nanokvm-atx
+# 「起動してよい」を決める見張りが、最初のログインを待つ印
+install -m 660 -g kvmd /dev/null /run/open-nanokvm-atx/login
+
+# 本体では、usbdev diskが行う
+mount /data
+chgrp kvmd /data
+chmod 2775 /data

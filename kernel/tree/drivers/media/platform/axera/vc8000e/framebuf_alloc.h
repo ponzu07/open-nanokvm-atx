@@ -5,7 +5,7 @@
  * Manages a physically-contiguous CMM carveout (outside kernel-managed DRAM)
  * and hands userspace bus addresses for encoder frame buffers, replacing the
  * fixed-address /dev/mem placement of Stage B. The kernel never maps the
- * memory: only the encoder DMAs it and userspace mmaps it (writecombine)
+ * memory: only the encoder DMAs it and userspace mmaps it (cached, read-only)
  * through the driver, so the allocator is pure address-space bookkeeping.
  *
  * ABI (added to the Hantro ioctl surface; 36/37 are unused upstream):

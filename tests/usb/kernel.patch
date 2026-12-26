@@ -1,0 +1,276 @@
+試験のときだけ、dummy_hcdを本体のUSBコントローラー(DWC3)に近づける
+
+- エンドポイントは送信用と受信用が7つずつで、どれも何にでも使える
+- レポートは、PCが取りに来るまで残る
+- アイソクロナス転送(マイク)と、PCを起こす許可(wakeup_armed)を足す
+- 間に外付けのハブがあるときのように、抜き差しを250ms遅れてPCに知らせる
+- usbdevの見張りが読む、HDMIの映像の幅を、試験から変えられるようにする
+--- a/drivers/usb/gadget/udc/dummy_hcd.c
++++ b/drivers/usb/gadget/udc/dummy_hcd.c
+@@ -39,6 +39,8 @@
+ #include <linux/usb/gadget.h>
+ #include <linux/usb/hcd.h>
+ #include <linux/scatterlist.h>
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
+ 
+ #include <asm/byteorder.h>
+ #include <linux/io.h>
+@@ -83,6 +85,7 @@ MODULE_PARM_DESC(num, "number of emulate
+ 
+ /* gadget side driver data structures */
+ struct dummy_ep {
++	u64				iso_start, iso_done;
+ 	struct list_head		queue;
+ 	unsigned long			last_io;	/* jiffies timestamp */
+ 	struct usb_gadget		*gadget;
+@@ -145,77 +148,14 @@ static const struct {
+ 	/* everyone has ep0 */
+ 	EP_INFO(ep0name,
+ 		USB_EP_CAPS(USB_EP_CAPS_TYPE_CONTROL, USB_EP_CAPS_DIR_ALL)),
+-	/* act like a pxa250: fifteen fixed function endpoints */
+-	EP_INFO("ep1in-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep2out-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_OUT)),
+-/*
+-	EP_INFO("ep3in-iso",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_ISO, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep4out-iso",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_ISO, USB_EP_CAPS_DIR_OUT)),
+-*/
+-	EP_INFO("ep5in-int",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep6in-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep7out-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_OUT)),
+-/*
+-	EP_INFO("ep8in-iso",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_ISO, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep9out-iso",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_ISO, USB_EP_CAPS_DIR_OUT)),
+-*/
+-	EP_INFO("ep10in-int",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep11in-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep12out-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_OUT)),
+-/*
+-	EP_INFO("ep13in-iso",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_ISO, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep14out-iso",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_ISO, USB_EP_CAPS_DIR_OUT)),
+-*/
+-	EP_INFO("ep15in-int",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_INT, USB_EP_CAPS_DIR_IN)),
+-
+-	/* or like sa1100: two fixed function endpoints */
+-	EP_INFO("ep1out-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep2in-bulk",
+-		USB_EP_CAPS(USB_EP_CAPS_TYPE_BULK, USB_EP_CAPS_DIR_IN)),
+-
+-	/* and now some generic EPs so we have enough in multi config */
+-	EP_INFO("ep-aout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-bin",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep-cout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-dout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-ein",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep-fout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-gin",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep-hout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-iout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-jin",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep-kout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
+-	EP_INFO("ep-lin",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_IN)),
+-	EP_INFO("ep-mout",
+-		USB_EP_CAPS(TYPE_BULK_OR_INT, USB_EP_CAPS_DIR_OUT)),
++	/* like the DWC3 of the AX630C: seven in each direction, for any use */
++#define EP_PAIR(_number) \
++	EP_INFO("ep" #_number "in", \
++		USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_IN)), \
++	EP_INFO("ep" #_number "out", \
++		USB_EP_CAPS(USB_EP_CAPS_TYPE_ALL, USB_EP_CAPS_DIR_OUT))
++	EP_PAIR(1), EP_PAIR(2), EP_PAIR(3), EP_PAIR(4),
++	EP_PAIR(5), EP_PAIR(6), EP_PAIR(7),
+ 
+ #undef EP_INFO
+ };
+@@ -224,10 +164,12 @@ static const struct {
+ 
+ /*-------------------------------------------------------------------------*/
+ 
+-#define FIFO_SIZE		64
++/* a report stays pending until the host fetches it, as on a real controller */
++#define FIFO_SIZE		0
+ 
+ struct urbp {
+ 	struct urb		*urb;
++	int			iso_index;
+ 	struct list_head	urbp_list;
+ 	struct sg_mapping_iter	miter;
+ 	u32			miter_started;
+@@ -658,6 +600,7 @@ static int dummy_enable(struct usb_ep *_
+ 	 * to that endpoint, until a buffer is queued to it.
+ 	 */
+ 	ep->halted = ep->wedged = 0;
++	ep->iso_start = ep->iso_done = 0;
+ 	retval = 0;
+ done:
+ 	return retval;
+@@ -879,10 +822,17 @@ static int dummy_g_get_frame(struct usb_
+ 	return ts64.tv_nsec / NSEC_PER_MSEC;
+ }
+ 
++/* a host that wakes up only by itself */
++static bool ignore_wakeup;
++module_param(ignore_wakeup, bool, 0644);
++
+ static int dummy_wakeup(struct usb_gadget *_gadget)
+ {
+ 	struct dummy_hcd *dum_hcd;
+ 
++	if (ignore_wakeup)
++		return 0;
++
+ 	dum_hcd = gadget_to_dummy_hcd(_gadget);
+ 	if (!(dum_hcd->dum->devstatus & ((1 << USB_DEVICE_B_HNP_ENABLE)
+ 				| (1 << USB_DEVICE_REMOTE_WAKEUP))))
+@@ -937,7 +887,8 @@ static int dummy_pullup(struct usb_gadge
+ 	set_link_state(dum_hcd);
+ 	spin_unlock_irqrestore(&dum->lock, flags);
+ 
+-	usb_hcd_poll_rh_status(dummy_hcd_to_hcd(dum_hcd));
++	/* an external hub tells the host only when it asks, every 256 ms */
++	mod_timer(&dummy_hcd_to_hcd(dum_hcd)->rh_timer, jiffies + HZ / 4);
+ 	return 0;
+ }
+ 
+@@ -1302,6 +1253,7 @@ static int dummy_urb_enqueue(
+ 		return -ENOMEM;
+ 	urbp->urb = urb;
+ 	urbp->miter_started = 0;
++	urbp->iso_index = 0;
+ 
+ 	dum_hcd = hcd_to_dummy_hcd(hcd);
+ 	spin_lock_irqsave(&dum_hcd->dum->lock, flags);
+@@ -1675,6 +1627,7 @@ static int handle_control_request(struct
+ 			ret_val = 0;
+ 			switch (w_value) {
+ 			case USB_DEVICE_REMOTE_WAKEUP:
++				dum->gadget.wakeup_armed = 1;
+ 				break;
+ 			case USB_DEVICE_B_HNP_ENABLE:
+ 				dum->gadget.b_hnp_enable = 1;
+@@ -1731,6 +1684,7 @@ static int handle_control_request(struct
+ 			switch (w_value) {
+ 			case USB_DEVICE_REMOTE_WAKEUP:
+ 				w_value = USB_DEVICE_REMOTE_WAKEUP;
++				dum->gadget.wakeup_armed = 0;
+ 				break;
+ 			case USB_DEVICE_U1_ENABLE:
+ 				if (dummy_hcd_to_hcd(dum_hcd)->speed ==
+@@ -1811,6 +1765,43 @@ static int handle_control_request(struct
+ 	return ret_val;
+ }
+ 
++/* one packet per interval, paced by the clock; nothing uses the other direction */
++static void iso_in(struct dummy *dum, struct urbp *urbp, struct dummy_ep *ep,
++		   int *status)
++{
++	struct urb *urb = urbp->urb;
++	u64 interval = (u64)urb->interval *
++		(dum->gadget.speed == USB_SPEED_HIGH ? 125000 : 1000000);
++	u64 now = ktime_get_ns();
++
++	if (!ep->iso_start)
++		ep->iso_start = now;
++	while (urbp->iso_index < urb->number_of_packets &&
++	       ep->iso_done * interval <= now - ep->iso_start) {
++		struct usb_iso_packet_descriptor *packet =
++			&urb->iso_frame_desc[urbp->iso_index++];
++		struct dummy_request *req =
++			list_first_entry_or_null(&ep->queue,
++						 struct dummy_request, queue);
++
++		ep->iso_done++;
++		packet->status = 0;
++		packet->actual_length = 0;
++		if (!req)
++			continue;
++		packet->actual_length = min(req->req.length, packet->length);
++		memcpy(urb->transfer_buffer + packet->offset, req->req.buf,
++		       packet->actual_length);
++		urb->actual_length += packet->actual_length;
++		list_del_init(&req->queue);
++		req->req.actual = packet->actual_length;
++		req->req.status = 0;
++		dummy_giveback(dum, &ep->ep, req);
++	}
++	if (urbp->iso_index == urb->number_of_packets)
++		*status = 0;
++}
++
+ /*
+  * Drive both sides of the transfers; looks like irq handlers to both
+  * drivers except that the callbacks are invoked from soft interrupt
+@@ -1982,17 +1973,7 @@ restart:
+ 		limit = total;
+ 		switch (usb_pipetype(urb->pipe)) {
+ 		case PIPE_ISOCHRONOUS:
+-			/*
+-			 * We don't support isochronous.  But if we did,
+-			 * here are some of the issues we'd have to face:
+-			 *
+-			 * Is it urb->interval since the last xfer?
+-			 * Use urb->iso_frame_desc[i].
+-			 * Complete whether or not ep has requests queued.
+-			 * Report random errors, to debug drivers.
+-			 */
+-			limit = max(limit, periodic_bytes(dum, ep));
+-			status = -EINVAL;	/* fail all xfers */
++			iso_in(dum, urbp, ep, &status);
+ 			break;
+ 
+ 		case PIPE_INTERRUPT:
+@@ -2816,6 +2797,16 @@ static struct platform_driver dummy_hcd_
+ static struct platform_device *the_udc_pdev[MAX_NUM_UDC];
+ static struct platform_device *the_hcd_pdev[MAX_NUM_UDC];
+ 
++/* the width of the picture on HDMI, which the guard of the USB connection reads */
++static uint width;
++module_param(width, uint, 0644);
++
++static int width_show(struct seq_file *file, void *unused)
++{
++	seq_printf(file, "%u\n", width);
++	return 0;
++}
++
+ static int __init dummy_hcd_init(void)
+ {
+ 	int	retval = -ENOMEM;
+@@ -2825,6 +2816,9 @@ static int __init dummy_hcd_init(void)
+ 	if (usb_disabled())
+ 		return -ENODEV;
+ 
++	proc_mkdir("lt6911_info", NULL);
++	proc_create_single("lt6911_info/width", 0444, NULL, width_show);
++
+ 	if (!mod_data.is_high_speed && mod_data.is_super_speed)
+ 		return -EINVAL;
+ 

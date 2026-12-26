@@ -8,18 +8,11 @@
  * reconciled clock by clock against a running device. Issue #80. Section
  * numbers in the comments below refer to that document.
  *
- * 287 clocks over eight controllers: 1 PLL, 9 fixed-rate, 80 fixed-factor,
- * 56 muxes, 23 dividers, 118 gates. Per controller: common 135, mm 40, flash
- * 33, periph 46, dispc 14, cpu 11, vpu 7, pllc 1. Counted out of the compiled
- * tables in vmlinux, not re-read from the source that generated them; a
- * clk_summary on a running kernel should therefore list 288 names -- these
- * plus the unrelated DT fixed-clock.
- *
- * 246 of those are the set the vendor CCF driver registers. The other 41 are
+ * 246 of the clocks are the set the vendor CCF driver registers. The others are
  * ids it declares and leaves unregistered because its own drivers programmed
- * those windows by hand: thirteen for eMMC/SD/SDIO (#76), six for the two
- * watchdogs (#75), fourteen for I2C and GPIO (#81), three for USB (#82) and
- * five for SPI2 and PWM0 (#84).
+ * those windows by hand: eMMC/SD/SDIO (#76), the two watchdogs (#75), I2C and
+ * GPIO (#81), USB (#82), SPI2 and PWM0 (#84), the UARTs and the temperature
+ * sensor.
  * Anything that calls clk_get() on a block the vendor drove by hand needs the
  * same treatment.
  *
@@ -85,6 +78,8 @@ static const struct ax630c_reset_line ax630c_comm_reset_lines[] = {
 	[AX630C_RST_COMM_BT_DPI1_CM_DPU_NX] = { 0x54, 29 },
 	/* #83: the CSI-2 receiver's TLB reset. Same word, bit 7. */
 	[AX630C_RST_COMM_DPHYRX_TLB] = { 0x54, 7 },
+	[AX630C_RST_COMM_THM0] = { 0x54, 19 },
+	[AX630C_RST_COMM_THM1] = { 0x54, 20 },
 };
 
 static const struct ax630c_reset_desc ax630c_comm_resets = {
@@ -593,6 +588,13 @@ static const struct ax630c_clk ax630c_common_clks[] = {
 	AX630C_GATE_C(AX630C_MCLK2_EB, "MCLK2_eb", "MCLK2_divn", 0x24, 2, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_MCLK1_EB, "MCLK1_eb", "MCLK1_divn", 0x24, 1, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_MCLK0_EB, "MCLK0_eb", "MCLK0_divn", 0x24, 0, CLK_SET_RATE_PARENT),
+	/*
+	 * The temperature sensor, in the 0x30 word. The vendor's thermal driver
+	 * writes these two bits itself, and nothing names their parents: the ones
+	 * here are those of the other peripherals.
+	 */
+	AX630C_GATE_C(AX630C_PCLK_THM_EB, "pclk_thm_eb", "pclk_top_sel", 0x30, 14, 0),
+	AX630C_GATE_C(AX630C_CLK_THM_EB, "clk_thm_eb", "xtal_24m", 0x30, 10, 0),
 
 	/* Dividers (spec 2.2.5). */
 	AX630C_DIV_C(AX630C_MCLK5_DIVN, "MCLK5_divn", "MCLK5_sel", 0x3c, 25, 4, 29),
@@ -929,6 +931,11 @@ static const char * const ax630c_clk_spi_m_sel_parents[] = {
 	"cpll_24m", "epll_50m", "cpll_156m", "cpll_208m",
 };
 
+/* All UARTs share this source, MUX0 [18:17], also with the console on uart0. */
+static const char * const ax630c_clk_uart_sel_parents[] = {
+	"cpll_24m", "epll_50m", "cpll_156m", "cpll_208m",
+};
+
 /*
  * The GPIO blocks' shared source, MUX0 bit 2, likewise named by the vendor
  * GPIO driver's comment on it ("0 32k, 1 24m"). It clocks the per-line
@@ -992,6 +999,8 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
 	 */
 	AX630C_MUX_C(AX630C_CLK_SPI_M2_SEL, "clk_spi_m2_sel", ax630c_clk_spi_m_sel_parents, 0x00, 11, 2),
 
+	AX630C_MUX_C(AX630C_CLK_UART_SEL, "clk_uart_sel", ax630c_clk_uart_sel_parents, 0x00, 17, 2),
+
 	/* pclk_top_sel below lives in common_clk; parents resolve by name. */
 	AX630C_GATE_C(AX630C_SCLK_I2S_TDM_EB, "sclk_i2s_tdm_eb", "sclk_i2s_tdm_divn", 0x04, 17, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_SCLK_I2S_M_EB, "sclk_i2s_m_eb", "sclk_i2s_m_divn", 0x04, 16, CLK_SET_RATE_PARENT),
@@ -1026,6 +1035,7 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
 	 * one because all four have DT nodes; of the eight I2C masters only
 	 * i2c0 does, and the rest arrive with the nodes that need them.
 	 */
+	AX630C_GATE_C(AX630C_CLK_I2C_MST7_EB, "clk_i2c_mst7_eb", "clk_i2c_eb", 0x08, 15, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_I2C_MST0_EB, "clk_i2c_mst0_eb", "clk_i2c_eb", 0x08, 8, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_GPIO3_EB, "clk_gpio3_eb", "clk_gpio_eb", 0x08, 7, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_CLK_GPIO2_EB, "clk_gpio2_eb", "clk_gpio_eb", 0x08, 6, CLK_SET_RATE_PARENT),
@@ -1061,7 +1071,16 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
 	 * APB gate as "pclk", which works together because a NULL clk_get()
 	 * ignores clock-names and takes index 0.
 	 */
+	AX630C_GATE_C(AX630C_PCLK_I2C_MST7_EB, "pclk_i2c_mst7_eb", "pclk_top_sel", 0x0c, 24, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_PCLK_I2C_MST0_EB, "pclk_i2c_mst0_eb", "pclk_top_sel", 0x0c, 17, CLK_SET_RATE_PARENT),
+	/*
+	 * No CLK_SET_RATE_PARENT: 8250_dw asks for 16 times the baud rate, and the
+	 * source is shared with the console.
+	 */
+	AX630C_GATE_C(AX630C_CLK_UART2_EB, "clk_uart2_eb", "clk_uart_sel", 0x0c, 7, 0),
+	AX630C_GATE_C(AX630C_CLK_UART1_EB, "clk_uart1_eb", "clk_uart_sel", 0x0c, 6, 0),
+	AX630C_GATE_C(AX630C_PCLK_UART2_EB, "pclk_uart2_eb", "pclk_top_sel", 0x10, 15, 0),
+	AX630C_GATE_C(AX630C_PCLK_UART1_EB, "pclk_uart1_eb", "pclk_top_sel", 0x10, 14, 0),
 	AX630C_GATE_C(AX630C_PCLK_GPIO3_EB, "pclk_gpio3_eb", "pclk_top_sel", 0x0c, 16, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_PCLK_GPIO2_EB, "pclk_gpio2_eb", "pclk_top_sel", 0x0c, 15, CLK_SET_RATE_PARENT),
 	AX630C_GATE_C(AX630C_PCLK_GPIO1_EB, "pclk_gpio1_eb", "pclk_top_sel", 0x0c, 14, CLK_SET_RATE_PARENT),

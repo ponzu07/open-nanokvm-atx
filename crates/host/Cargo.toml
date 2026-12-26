@@ -1,0 +1,13 @@
+[package]
+name = "nanokvm-host"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+rustix = { version = "1", features = ["fs", "mount", "system"] }
+serde_json = "1"

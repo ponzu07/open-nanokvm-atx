@@ -48,7 +48,13 @@
  * this same value word, 0x5c. Our CSI-2 receiver is its only consumer.
  */
 #define AX630C_RST_COMM_DPHYRX_TLB                     5
-#define AX630C_RST_COMM_NR                             6
+/*
+ * The temperature sensor. The vendor's thermal driver releases both at once,
+ * so which of them belongs to the bus is not known.
+ */
+#define AX630C_RST_COMM_THM0                           6
+#define AX630C_RST_COMM_THM1                           7
+#define AX630C_RST_COMM_NR                             8
 
 /* vpu clock-controller@4030000 -- value word 0x0c */
 #define AX630C_RST_VPU_JENC                            0

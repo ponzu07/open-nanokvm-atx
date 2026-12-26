@@ -1,0 +1,6 @@
+# ビルドのイメージに、サーバーをPCで動かすためのものを足す
+FROM localhost/open-nanokvm-atx
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libopus-dev \
+ && rm -rf /var/lib/apt/lists/*

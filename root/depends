@@ -1,0 +1,25 @@
+# 土台のパッケージが頼るDebianのパッケージ。サーバーと、自分たちのプログラムが使う
+
+# 起動、ログ、時計、ネットワーク
+systemd-sysv systemd-resolved udev kmod dbus libpam-systemd linux-sysctl-defaults
+iproute2 iputils-arping iputils-ping libnss-resolve libnss-mdns avahi-daemon chrony
+openssh-server passwd openssl ca-certificates curl
+# 純正とページには、tzdataから外された古い名前もある
+tzdata tzdata-legacy
+# /、/boot、仮想ディスクの検査と作成
+e2fsprogs dosfstools exfatprogs
+# 公式のサーバーが呼ぶもの。nftablesはUSB越しのネットワーク、iptablesはTailscale、alsa-utilsとlibopus0は音声
+bash procps psmisc etherwake nftables iptables alsa-utils libopus0
+# 利用者のスクリプトと、AIアシスタント
+python3 python-is-python3 xxd
+python3-flask python3-flask-socketio python3-openai python3-pil python3-requests
+# PiKVM
+sudo nginx-light ipmitool libtesseract5 tesseract-ocr-eng tesseract-ocr-osd libxkbcommon0
+python3-aiofiles python3-aiohttp python3-async-lru python3-bcrypt python3-dbus-next
+python3-evdev python3-libgpiod python3-mako python3-netifaces python3-passlib python3-psutil
+python3-pyghmi python3-pygments python3-pyotp python3-pyudev python3-qrcode python3-ruamel.yaml
+python3-serial python3-setproctitle python3-systemd python3-usb python3-xlib python3-zstandard
+# ustreamer、janus、ttydが使うライブラリ
+libasound2t64 libbsd0 libcap2 libconfig11 libevent-2.1-7t64 libevent-pthreads-2.1-7t64
+libglib2.0-0t64 libjansson4 libjpeg62-turbo libjson-c5 libnice10 libspeexdsp1 libsrtp2-1
+libuv1t64 libwebsockets19t64 libwebsockets-evlib-uv

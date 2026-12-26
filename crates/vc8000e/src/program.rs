@@ -1,7 +1,10 @@
 //! 1フレームを固定のQPで符号化するレジスターの設定と、それを回路に書き込む命令列。
 //! 設定は純正エンコーダーの動きから求められたもので、意味の分からない値も多い。
 
-use crate::tables::{COMMON, COST_I, COST_P, LAMBDA};
+use crate::{
+    CABAC, Codec,
+    tables::{COMMON, COMMON_H265, COST_I, COST_P, COST_P_H265, LAMBDA},
+};
 
 /// 作業メモリーの先頭から、スライスが書かれる位置までのバイト数
 pub const SLICE: u32 = 0x28;
@@ -23,9 +26,11 @@ pub struct Frame {
 /// 用途の分からない領域は、アドレスを書くレジスターの番号で呼ぶ。2つある領域はフレームごとに
 /// 入れ替え、片方に書きながら、もう片方にある前のフレームを参照する。
 pub struct Layout {
+    codec: Codec,
+    cabac: bool,
     width: u32,
     height: u32,
-    /// 入力の1行の画素数
+    /// 入力の1行のバイト数
     stride: u32,
     /// マクロブロック(MB、16x16画素)で数えた大きさ
     mb_width: u32,
@@ -47,7 +52,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(width: u32, height: u32, stride: u32) -> Self {
+    pub fn new(codec: Codec, width: u32, height: u32, stride: u32) -> Self {
         let mb_width = width.div_ceil(16);
         let mb_height = height.div_ceil(16);
         let ref_mbs = mb_width.next_multiple_of(4) * mb_height.next_multiple_of(4);
@@ -74,6 +79,8 @@ impl Layout {
         place(0x4000);
 
         Self {
+            codec,
+            cabac: CABAC,
             width,
             height,
             stride,
@@ -98,9 +105,9 @@ impl Layout {
         self.s10
     }
 
-    /// 入力の1フレームの大きさ。YUYVは1画素2バイト。
+    /// 入力の1フレームの大きさ
     pub fn input_size(&self) -> u32 {
-        2 * self.stride * self.height
+        self.stride * self.height
     }
 
     /// レジスターの設定。添字がレジスターの番号で、0は使わない。
@@ -122,10 +129,11 @@ impl Layout {
         r[5] = (self.mb_width * 8) << 20 | (self.mb_height * 16 + 3) << 8 | if idr { 2 } else { 0 };
         r[38] = 0x2000_0000 | self.width << 6 | (right % 8) << 3 | (bottom % 8) << 1;
         r[134] = 0x0a00_0000 | (0x10_0000 / self.ref_mbs);
-        r[193] = if idr { 0x0010_010d } else { 0x0020_0109 }
+        r[193] = if idr { 0x0010_010c } else { 0x0020_0108 }
             | u32::from(right >= 8) << 6
-            | u32::from(bottom >= 8) << 4;
-        r[210] = self.stride << 12 | 0xff8;
+            | u32::from(bottom >= 8) << 4
+            | u32::from(self.cabac);
+        r[210] = self.stride << 11 | 0xff8;
         r[212] = pitch << 16 | 0xff8;
         r[213] = pitch << 16 | 0x3fe0;
         r[237] = pitch << 16 | 0x44;
@@ -134,8 +142,14 @@ impl Layout {
         r[7] = frame.init_qp << 26 | frame.qp << 8;
         // コストと重みは、QP35より上では変わらない
         let qp = frame.qp.min(35) as usize - 16;
-        r[37] = LAMBDA[if idr { qp + 3 } else { qp }];
-        let costs = if idr { &COST_I } else { &COST_P };
+        let (lambda, costs) = match (self.codec, idr) {
+            (_, true) => (LAMBDA[qp + 3], &COST_I),
+            (Codec::H264, false) => (LAMBDA[qp], &COST_P),
+            // QP34の重みだけ、コストの表と同じ所が違う
+            (Codec::H265, false) if qp == 34 - 16 => (0x0180_0810, &COST_P_H265),
+            (Codec::H265, false) => (LAMBDA[qp + 3], &COST_P_H265),
+        };
+        r[37] = lambda;
         for i in 0..8 {
             r[125 + i] = costs[qp + 14 - 2 * i];
         }
@@ -150,7 +164,7 @@ impl Layout {
         r[12] = input;
         // YUYVでは使われないが、純正と同じく入力の続きを指しておく
         r[13] = input.wrapping_add(self.input_size());
-        r[14] = input.wrapping_add(3 * self.stride * self.height);
+        r[14] = input.wrapping_add(self.input_size() / 2 * 3);
         r[15] = memory + self.luma[now];
         r[16] = memory + self.chroma[now];
         r[27] = memory + self.s27 + 0x300;
@@ -173,41 +187,74 @@ impl Layout {
             r[197] = 0xffc0_0000;
             r[198] = 0x0000_0e00;
         }
+        if self.codec == Codec::H265 {
+            self.h265(&mut r, idr);
+        }
         r
     }
 
-    /// 1フレームを符号化し、終わったときのレジスターの値を`status`に書き出す命令列。
-    /// ドライバーは、先頭と末尾から決まった位置に、続きの命令列のアドレスなどを書き込む。
-    pub fn commands(&self, memory: u32, input: u32, status: u64, frame: &Frame) -> Vec<u32> {
-        let write = |count: u32, address: u32| 0x0800_0000 | count << 16 | address;
-        let read = |count: u32, address: u32| 0xb000_0000 | count << 16 | address;
-        let clear = |address: u32| 0xd000_0000 | address;
-        // エンコーダーのレジスターは0x1000番地から並ぶ
-        let register = |number: u32| 0x1000 + 4 * number;
-
-        let registers = self.registers(memory, input, frame);
-        let mut words = vec![read(1, 0x68), 0, 0, 0];
-        words.push(write(511, register(1)));
-        words.extend(&registers[1..]);
-        words.extend([write(1, 0x2800), 0x44]);
-        for i in 0..16 {
-            words.extend([write(1, 0x2014 + 0x20 * i), 0]);
+    /// H.264の設定を、H.265のものに直す。作業メモリーの配置とコストの決まりは同じ。
+    fn h265(&self, r: &mut [u32; 512], idr: bool) {
+        for (number, value) in COMMON_H265 {
+            r[number] = value;
         }
-        // 最後のビットを立てると符号化が始まる
-        words.extend([write(1, register(5)), registers[5] | 1]);
-        // 終わるのを待つ
-        words.extend([0x4800_0001, 0]);
-        words.extend([
-            read(512, register(0)),
-            status as u32,
-            (status >> 32) as u32,
-            0,
-        ]);
-        words.extend([clear(register(5)), !1, clear(register(1)), !0]);
-        words.extend([read(27, 0), 0, 0, 0]);
-        words.extend([0xca00_0000, 0, 0, 0]);
-        words
+        // 大きさは、MBではなく最小のCB(8画素)に揃える
+        let width = self.width.next_multiple_of(8);
+        let height = self.height.next_multiple_of(8);
+        r[5] = (width / 2) << 20 | height << 8 | if idr { 2 } else { 0 };
+        r[261] = width << 16 | 0x400;
+        r[114] = 0;
+        if !idr {
+            r[6] = 0x0020_0002;
+            r[170] = 0x0033_3300;
+            r[171] = 0x0039_3e00;
+            r[191] = 0x0400_0000;
+            // pic_order_cnt_lsbは11番から作られる
+            r[192] = 0;
+            r[198] = 0;
+        }
     }
+
+    /// 1フレームを符号化する命令列
+    pub fn commands(&self, memory: u32, input: u32, status: u64, frame: &Frame) -> Vec<u32> {
+        commands(&self.registers(memory, input, frame), &[], status)
+    }
+}
+
+/// レジスターを設定して回路を動かし、終わったときの値を`status`に書き出す命令列。
+/// `before`は、動かす前に続けて書く番地と値。
+/// ドライバーは、先頭と末尾から決まった位置に、続きの命令列のアドレスなどを書き込む。
+pub fn commands(registers: &[u32; 512], before: &[(u32, u32)], status: u64) -> Vec<u32> {
+    let write = |count: u32, address: u32| 0x0800_0000 | count << 16 | address;
+    let read = |count: u32, address: u32| 0xb000_0000 | count << 16 | address;
+    let clear = |address: u32| 0xd000_0000 | address;
+    // エンコーダーのレジスターは0x1000番地から並ぶ
+    let register = |number: u32| 0x1000 + 4 * number;
+
+    let mut words = vec![read(1, 0x68), 0, 0, 0];
+    words.push(write(511, register(1)));
+    words.extend(&registers[1..]);
+    for &(address, value) in before {
+        words.extend([write(1, address), value]);
+    }
+    words.extend([write(1, 0x2800), 0x44]);
+    for i in 0..16 {
+        words.extend([write(1, 0x2014 + 0x20 * i), 0]);
+    }
+    // 最後のビットを立てると符号化が始まる
+    words.extend([write(1, register(5)), registers[5] | 1]);
+    // 終わるのを待つ
+    words.extend([0x4800_0001, 0]);
+    words.extend([
+        read(512, register(0)),
+        status as u32,
+        (status >> 32) as u32,
+        0,
+    ]);
+    words.extend([clear(register(5)), !1, clear(register(1)), !0]);
+    words.extend([read(27, 0), 0, 0, 0]);
+    words.extend([0xca00_0000, 0, 0, 0]);
+    words
 }
 
 #[cfg(test)]
@@ -215,9 +262,15 @@ mod tests {
     use super::*;
 
     /// 1行目は出所、2行目はどのフレームでも同じ値。3行目からは1行が1フレームで、
-    /// レート制御の種類、幅、高さ、番号、QP、PPSのQP、「レジスター:値」と並ぶ。
+    /// 種類、幅、高さ、番号、QP、PPSのQP、「レジスター:値」と並ぶ。
     /// 続けて符号化したIDRとPが、2行ずつ組になっている。
-    const VENDOR: &str = include_str!("../tests/vendor.txt");
+    ///
+    /// 種類は、fixedがQPを固定したもの、cbrがレート制御も回路に任せたもの、
+    /// baselineがcbrのうちCABACを使わないもの。
+    const VENDOR: [(Codec, &str); 2] = [
+        (Codec::H264, include_str!("../tests/vendor.txt")),
+        (Codec::H265, include_str!("../tests/vendor_h265.txt")),
+    ];
 
     /// アドレスと出力の上限は、純正と違ってよい
     const ADDRESSES: [usize; 21] = [
@@ -256,7 +309,13 @@ mod tests {
 
     #[test]
     fn matches_the_vendor_encoder() {
-        let mut lines = VENDOR.lines().skip(1);
+        for (codec, vendor) in VENDOR {
+            compare(codec, vendor);
+        }
+    }
+
+    fn compare(codec: Codec, vendor: &str) {
+        let mut lines = vendor.lines().skip(1);
         let mut common = [0; 512];
         parse(lines.next().unwrap().split(' '), &mut common);
         let mut idr = (common, common);
@@ -265,7 +324,8 @@ mod tests {
             let kind = cells.next().unwrap();
             let mut field = || cells.next().unwrap().parse().unwrap();
             let (width, height) = (field(), field());
-            let layout = Layout::new(width, height, width);
+            let mut layout = Layout::new(codec, width, height, 2 * width);
+            layout.cabac = kind != "baseline";
             let number = field() as u16;
             let frame = Frame {
                 key: number == 0,
@@ -280,7 +340,7 @@ mod tests {
 
             for register in 1..512 {
                 let differs = ADDRESSES.contains(&register)
-                    || kind == "cbr" && RATE_CONTROL.contains(&register)
+                    || kind != "fixed" && RATE_CONTROL.contains(&register)
                     // 純正は、Pフレームではここに前のフレームの結果を残している
                     || !frame.key && register == 105;
                 if !differs {
@@ -314,7 +374,8 @@ mod tests {
             qp: 32,
             init_qp: 32,
         };
-        let commands = Layout::new(1920, 1080, 1920).commands(0, 0, 0x1_2345_6800, &frame);
+        let layout = Layout::new(Codec::H264, 1920, 1080, 3840);
+        let commands = layout.commands(0, 0, 0x1_2345_6800, &frame);
         assert_eq!(commands.len(), 570);
         assert_eq!(commands[..4], [0xb001_0068, 0, 0, 0]);
         assert_eq!(commands[554..558], [0xb200_1000, 0x2345_6800, 1, 0]);

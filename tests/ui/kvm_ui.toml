@@ -1,0 +1,9 @@
+[http_server]
+port = 65501
+
+[oled]
+dir = true
+sleep = 3600
+
+[time]
+format = '12h'

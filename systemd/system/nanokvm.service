@@ -1,0 +1,19 @@
+[Unit]
+Description=NanoKVM web server
+# D-Busには、起動のときに1度だけつなぐ
+After=dbus.service network.target
+# 続けて失敗しても諦めない
+StartLimitIntervalSec=0
+
+[Service]
+# PiKVMのときは、kvmdのnginxが同じポートを使う
+ExecCondition=/bin/sh -c '! grep -qsx pikvm /etc/open-nanokvm-atx/server.txt'
+ExecStartPre=-/usr/lib/nanokvm/make-certificate
+ExecStart=/kvmapp/server/NanoKVM-Server
+Restart=always
+RestartSec=1
+# ページの端末はここで動く。そのシェルが使うHOMEなどは、User=があるときだけ決まる
+User=root
+WorkingDirectory=/root
+# 端末で動かしたプログラムがメモリーを使い切っても、サーバーまで止めない
+OOMPolicy=continue

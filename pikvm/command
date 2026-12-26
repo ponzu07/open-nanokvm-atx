@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""/usr/binにあるkvmdのコマンドの本体。リンクの名前で、どのコマンドかを決める。"""
+
+import importlib
+import os
+import sys
+
+name = os.path.basename(sys.argv[0]).removeprefix("kvmd-")
+importlib.import_module("kvmd.apps." + name).main()

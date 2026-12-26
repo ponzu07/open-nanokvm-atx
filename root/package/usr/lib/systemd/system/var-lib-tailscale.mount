@@ -1,0 +1,7 @@
+[Unit]
+Description=State of Tailscale, shared with the stock system
+
+[Mount]
+What=/stock/var/lib/tailscale
+Where=/var/lib/tailscale
+Options=bind,rw

@@ -1,0 +1,16 @@
+[Unit]
+Description=PiKVM - The main daemon
+After=network.target kvmd-otg.service
+
+[Service]
+User=kvmd
+# videoは映像プログラム、systemd-journalはページに出すログのため
+SupplementaryGroups=video systemd-journal
+# NanoKVMのページのアカウント。なければ、だれも入れないものを代わりに渡す
+LoadCredential=pwd:/etc/kvm/pwd
+SetCredential=pwd:{"username": "", "password": "$2b$10$....................................................."}
+ExecStart=/usr/bin/python3 -Im kvmd.apps.kvmd --run
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+KillMode=mixed

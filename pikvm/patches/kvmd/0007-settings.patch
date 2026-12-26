@@ -1,0 +1,67 @@
+/etc/kvmd/override.yamlを書き間違えたり消したりしても、元の値で動き続ける。
+元は、kvmdが起動と失敗を繰り返してページが開かなくなり、直すための端末も使えなくなる。
+
+diff --git a/kvmd/apps/__init__.py b/kvmd/apps/__init__.py
+--- a/kvmd/apps/__init__.py
++++ b/kvmd/apps/__init__.py
+@@ -33,6 +33,8 @@ from typing import Any
+ 
+ from .. import tools
+ 
++from ..logging import get_logger
++
+ from ..plugins import UnknownPluginError
+ 
+ from ..yamlconf import ConfigError
+@@ -46,7 +48,6 @@ from ..yamlconf.dumper import override_yaml_file
+ 
+ from ..validators.os import valid_abs_path
+ from ..validators.os import valid_abs_file
+-from ..validators.os import valid_abs_dir
+ 
+ from ._logging import init_logging
+ from ._scheme import make_config_scheme
+@@ -140,9 +141,9 @@ def init(
+                         help="Set the main default config", metavar="<file>")
+     parser.add_argument("--legacy-auth-config", default="/etc/kvmd/auth.yaml", type=valid_abs_path,
+                         help="Set the auth config, which is applied before override (don't use it)", metavar="<file>")
+-    parser.add_argument("--override-dir", default="/etc/kvmd/override.d", type=valid_abs_dir,
++    parser.add_argument("--override-dir", default="/etc/kvmd/override.d", type=valid_abs_path,
+                         help="Set the override.d directory", metavar="<dir>")
+-    parser.add_argument("--override-config", default="/etc/kvmd/override.yaml", type=valid_abs_file,
++    parser.add_argument("--override-config", default="/etc/kvmd/override.yaml", type=valid_abs_path,
+                         help="Set the override config", metavar="<file>")
+     parser.add_argument("-m", "--dump-config", action="store_true",
+                         help="View current configuration (include all overrides)")
+@@ -170,8 +171,12 @@ def init(
+             load_all=dump_only,
+             **load,
+         )
+-    except ConfigError as ex:
+-        raise SystemExit(tools.efmt(ex))
++    except Exception as ex:  # Not every mistake ends in a ConfigError
++        if cli_logging or dump_only:
++            raise SystemExit(tools.efmt(ex))
++        # Without the page, its terminal would be gone too, where the mistake can be corrected
++        get_logger(0).error("Ignoring override.yaml and override.d: %s", tools.efmt(ex))
++        config = _init_config(ConfigPaths(cps.main, "", "", ""), None, **load)
+ 
+     if dump_only:
+         print(dump_yaml(
+@@ -245,11 +250,13 @@ def _init_config(
+         yaml_merge(override, {"kvmd": {"auth": _checkload_yaml_file(cps.legacy_auth)}})
+ 
+     # Stage 2: Directory for partial overrides
+-    for path in listed_yaml_dir(cps.override_dir):
+-        yaml_merge(override, _checkload_yaml_file(path))
++    if os.path.isdir(cps.override_dir):
++        for path in listed_yaml_dir(cps.override_dir):
++            yaml_merge(override, _checkload_yaml_file(path))
+ 
+     # Stage 3: Manual overrides
+-    yaml_merge(override, _checkload_yaml_file(cps.override))
++    if os.path.isfile(cps.override):
++        yaml_merge(override, _checkload_yaml_file(cps.override))
+ 
+     # Stage 4: Test overrides
+     if test_override is not None:

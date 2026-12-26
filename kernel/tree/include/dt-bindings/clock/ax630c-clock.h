@@ -9,16 +9,16 @@
  * vendor's, deliberately: it is dense, already carved per controller, and
  * encodes a register/bit ordering worth preserving.
  *
- * 284 IDs of the 493 the vendor header declared, of which the driver registers
- * 282 -- the two SD/SDIO card muxes are named but deliberately left
- * unregistered, see the flash block below. 246 of the 282 are the set the
- * vendor CCF driver itself registered; the other 36 are IDs it declared and
- * never registered, because its own eMMC, SD, SDIO, watchdog, I2C, GPIO and
- * dwc3 drivers programmed those windows by hand. The rest are listed in
- * section 1.2 of the
- * specification and can be added as their register positions are confirmed. The isp and ddr namespaces are gone entirely --
- * neither ever had an implementation -- as are AX620X_CPUPLL (common ID 2,
- * deliberately never registered) and the seven dead PLL cells.
+ * Not all of the 493 IDs that the vendor header declared are here. 246 are the
+ * set the vendor CCF driver itself registered. The others are IDs it declared
+ * and never registered, because its own eMMC, SD, SDIO, watchdog, I2C, GPIO,
+ * UART, thermal and dwc3 drivers programmed those windows by hand; two of them,
+ * the SD/SDIO card muxes, are named but deliberately left unregistered, see the
+ * flash block below. The rest are listed in section 1.2 of the specification
+ * and can be added as their register positions are confirmed. The isp and ddr
+ * namespaces are gone entirely -- neither ever had an implementation -- as are
+ * AX620X_CPUPLL (common ID 2, deliberately never registered) and the seven dead
+ * PLL cells.
  */
 
 #ifndef _DT_BINDINGS_CLOCK_AX630C_H
@@ -171,6 +171,8 @@
 #define AX630C_MCLK2_EB				129
 #define AX630C_MCLK1_EB				130
 #define AX630C_MCLK0_EB				131
+#define AX630C_PCLK_THM_EB			135
+#define AX630C_CLK_THM_EB			139
 #define AX630C_MCLK5_DIVN			151
 #define AX630C_MCLK4_DIVN			152
 #define AX630C_MCLK3_DIVN			153
@@ -307,6 +309,7 @@
  * second mapping of this window and then hard-codes 208 MHz as the SSI
  * clock.
  */
+#define AX630C_CLK_UART_SEL			4
 #define AX630C_CLK_SPI_M2_SEL			9
 #define AX630C_CLK_I2S_REF0_SEL			12
 /*
@@ -337,6 +340,7 @@
  */
 #define AX630C_CLK_PWM00_EB			46
 #define AX630C_CLK_LPC_PERI_EB			47
+#define AX630C_CLK_I2C_MST7_EB			50
 #define AX630C_CLK_I2C_MST0_EB			57
 #define AX630C_CLK_GPIO3_EB			58
 #define AX630C_CLK_GPIO2_EB			59
@@ -348,14 +352,19 @@
 #define AX630C_PCLK_I2S_TDM_M_EB		68
 #define AX630C_PCLK_I2S_S_EB			69
 #define AX630C_PCLK_I2S_M_EB			70
+#define AX630C_PCLK_I2C_MST7_EB			73
 #define AX630C_PCLK_I2C_MST0_EB			80
 #define AX630C_PCLK_GPIO3_EB			81
 #define AX630C_PCLK_GPIO2_EB			82
 #define AX630C_PCLK_GPIO1_EB			83
 #define AX630C_PCLK_GPIO0_EB			84
 #define AX630C_PCLK_AX_DMA_PER_EB		86
+#define AX630C_CLK_UART2_EB			90
+#define AX630C_CLK_UART1_EB			91
 #define AX630C_PCLK_WDT2_EB			98
 #define AX630C_PCLK_WDT0_EB			99
+#define AX630C_PCLK_UART2_EB			103
+#define AX630C_PCLK_UART1_EB			104
 #define AX630C_PCLK_TIMER0_EB			113
 #define AX630C_PCLK_SPI_M2_EB			114
 #define AX630C_SCLK_I2S_TDM_DIVN		119

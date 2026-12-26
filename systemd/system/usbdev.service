@@ -1,0 +1,17 @@
+[Unit]
+Description=USB devices for the PC
+# 続けて失敗しても諦めない。続けて何度restartしてもよい
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+# PiKVMのときは、kvmd-otg.serviceが同じUSBコントローラーを使う
+ExecCondition=/bin/sh -c '! grep -qsx pikvm /etc/open-nanokvm-atx/server.txt'
+ExecStart=/usr/lib/nanokvm/usbdev start
+ExecStop=/usr/lib/nanokvm/usbdev stop
+# 一部の機能を外したが、キーボードとマウスは使える
+SuccessExitStatus=3
+Restart=on-failure
+RestartSec=5

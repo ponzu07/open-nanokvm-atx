@@ -1,0 +1,13 @@
+TLSを使えるときは、VNCの暗号化しない入り方を出さない。パスワードがそのままLANを流れるのを防ぐ。
+
+diff --git a/kvmd/apps/vnc/rfb/__init__.py b/kvmd/apps/vnc/rfb/__init__.py
+--- a/kvmd/apps/vnc/rfb/__init__.py
++++ b/kvmd/apps/vnc/rfb/__init__.py
+@@ -340,6 +340,7 @@ class RfbClient(RfbClientStream):  # pylint: disable=too-many-instance-attribute
+         else:
+             auth_types = {256: ("VeNCrypt/Plain", 0, self.__handshake_security_vencrypt_userpass)}
+             if self.__tls_ciphers:
++                auth_types = {}  # Some viewers take the first one, which sends the password in the clear
+                 if self.__x509_cert_path:
+                     auth_types[262] = ("VeNCrypt/X509Plain", 2, self.__handshake_security_vencrypt_userpass)
+                 auth_types[259] = ("VeNCrypt/TLSPlain", 1, self.__handshake_security_vencrypt_userpass)

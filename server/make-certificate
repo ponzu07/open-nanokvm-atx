@@ -1,0 +1,18 @@
+#!/bin/sh
+# 証明書が無い、読めない、鍵と合わない。このどれかだとサーバーは起動できないので、そのときだけ作り直す
+set -eu
+cd /etc/kvm
+
+# opensslはDERも読むが、サーバーが読めるのはPEMだけ
+if key=$(openssl pkey -inform PEM -in server.key -passin pass: -pubout) &&
+    [ "$(openssl x509 -inform PEM -in server.crt -noout -pubkey)" = "$key" ]; then
+    exit
+fi
+
+echo 'server.crt and server.key are not usable, making new ones'
+umask 077
+# RSAにする。純正のシステムも同じファイルを使い、ほかの種類の鍵は作り直してしまう
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=localhost \
+    -keyout server.key.new -out server.crt.new
+mv server.key.new server.key
+mv server.crt.new server.crt

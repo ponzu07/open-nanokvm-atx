@@ -1,0 +1,18 @@
+[Unit]
+Description=PiKVM - Janus WebRTC gateway
+After=network-online.target kvmd.service
+
+[Service]
+User=kvmd-janus
+SupplementaryGroups=audio
+# nginxが、janusのソケットにグループとして書けるようにする
+UMask=0117
+LimitNOFILE=65536
+ExecStart=/usr/bin/python3 -Im kvmd.apps.janus --run
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+KillMode=mixed
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes

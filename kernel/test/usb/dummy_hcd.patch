@@ -1,0 +1,68 @@
+Only for the test: behave like the controller of the board.
+
+- A report is done when the host has fetched it, not when it is queued.
+- Tell the functions whether the host allows them to wake it, as dwc3 does.
+- Say when something is queued while the bus is suspended.
+---
+--- a/drivers/usb/gadget/udc/dummy_hcd.c
++++ b/drivers/usb/gadget/udc/dummy_hcd.c
+@@ -713,10 +713,6 @@
+ 	kfree(req);
+ }
+ 
+-static void fifo_complete(struct usb_ep *ep, struct usb_request *req)
+-{
+-}
+-
+ static int dummy_queue(struct usb_ep *_ep, struct usb_request *_req,
+ 		gfp_t mem_flags)
+ {
+@@ -747,29 +743,9 @@
+ 	_req->actual = 0;
+ 	spin_lock_irqsave(&dum->lock, flags);
+ 
+-	/* implement an emulated single-request FIFO */
+-	if (ep->desc && (ep->desc->bEndpointAddress & USB_DIR_IN) &&
+-			!dum->fifo_req_busy &&
+-			list_empty(&ep->queue) &&
+-			_req->length <= FIFO_SIZE) {
+-		req = &dum->fifo_req;
+-		dum->fifo_req_busy = 1;
+-		req->req = *_req;
+-		req->req.buf = dum->fifo_buf;
+-		memcpy(dum->fifo_buf, _req->buf, _req->length);
+-		req->req.context = dum;
+-		req->req.complete = fifo_complete;
+-
+-		list_add_tail(&req->queue, &ep->queue);
+-		++dum->callback_usage;
+-		spin_unlock(&dum->lock);
+-		_req->actual = _req->length;
+-		_req->status = 0;
+-		usb_gadget_giveback_request(_ep, _req);
+-		spin_lock(&dum->lock);
+-		--dum->callback_usage;
+-	}  else
+-		list_add_tail(&req->queue, &ep->queue);
++	if (dum_hcd->port_status & USB_PORT_STAT_SUSPEND)
++		dev_info(udc_dev(dum), "queued while suspended\n");
++	list_add_tail(&req->queue, &ep->queue);
+ 	spin_unlock_irqrestore(&dum->lock, flags);
+ 
+ 	/* real hardware would likely enable transfers here, in case
+@@ -1675,6 +1651,7 @@
+ 			ret_val = 0;
+ 			switch (w_value) {
+ 			case USB_DEVICE_REMOTE_WAKEUP:
++				dum->gadget.wakeup_armed = 1;
+ 				break;
+ 			case USB_DEVICE_B_HNP_ENABLE:
+ 				dum->gadget.b_hnp_enable = 1;
+@@ -1731,6 +1708,7 @@
+ 			switch (w_value) {
+ 			case USB_DEVICE_REMOTE_WAKEUP:
+ 				w_value = USB_DEVICE_REMOTE_WAKEUP;
++				dum->gadget.wakeup_armed = 0;
+ 				break;
+ 			case USB_DEVICE_U1_ENABLE:
+ 				if (dummy_hcd_to_hcd(dum_hcd)->speed ==

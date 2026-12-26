@@ -1,0 +1,12 @@
+video: {
+	sink = "kvmd::ustreamer::h264"
+}
+# HDMIの音
+acap: {
+	device = "hw:HDMI,0"
+	sampling_rate = 48000
+}
+# ブラウザーのマイクの音を、PCへ送る先
+aplay: {
+	device = "plughw:UAC2Gadget,0"
+}

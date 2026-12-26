@@ -1,0 +1,11 @@
+[Unit]
+Description=Stand-in for the video program
+After=test-hardware.service
+Requires=test-hardware.service
+
+[Service]
+Group=video
+UMask=0117
+RuntimeDirectory=test-video
+ExecStart=/usr/bin/python3 -Iu /pikvm-test/video.py
+Restart=always

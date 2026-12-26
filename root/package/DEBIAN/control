@@ -1,0 +1,10 @@
+Package: open-nanokvm-atx
+Version: @VERSION@
+Architecture: arm64
+Maintainer: open-nanokvm-atx <noreply@example.invalid>
+Section: admin
+Priority: optional
+Protected: yes
+Conflicts: nanokvm, kvmcomm, pikvm
+Depends: @DEPENDS@
+Description: Glue between Debian, the NanoKVM-Pro ATX and its stock system

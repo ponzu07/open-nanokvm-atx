@@ -1453,6 +1453,9 @@ static long reserve_cmdbuf(struct file *filp,
 	input_para->cmdbuf_id = 0;
 	if (input_para->cmdbuf_size > CMDBUF_MAX_SIZE)
 		return -1;
+	/* AX630C-PORT: a job for a core that is not there would run into NULL pointers */
+	if (input_para->module_type >= MAX_VCMD_TYPE || !vcmd_type_core_num[input_para->module_type])
+		return -ENODEV;
 	spin_lock_irqsave(&vcmd_process_manager_lock, flags);
 	process_manager_node = global_process_manager.head;
 	while (1) {
@@ -1914,18 +1917,15 @@ static long wait_cmdbuf_ready(struct file *filp, u16 cmdbuf_id,
 	}
 #endif
 
-	/* AX630C-PORT: the self-test at probe must not hang the boot */
-	if (!filp && wait_event_interruptible_timeout(*dev->wait_queue,
-				check_cmdbuf_irq(dev, cmdbuf_obj, irq_status_ret), HZ) <= 0) {
-		LOG_ERR("no interrupt from the VCMD engine\n");
-		return -ETIMEDOUT;
-	}
+	/* AX630C-PORT: no job takes longer than 40 ms. If the core hangs, neither the boot
+	 * (self-test) nor the caller may wait forever. The caller gets the core back by
+	 * closing the file. */
+	long left = wait_event_interruptible_timeout(*dev->wait_queue,
+				check_cmdbuf_irq(dev, cmdbuf_obj, irq_status_ret), HZ);
 
-	if (wait_event_interruptible(*dev->wait_queue, check_cmdbuf_irq(dev, cmdbuf_obj, irq_status_ret))) {
-		LOG_ERR("vcmd_wait_queue_0 interrupted, cmdbuf_id = %u\n", cmdbuf_obj->cmdbuf_id);
-		//abort the vcmd
-		//vcmd_write_register_value((const void *)dev->hwregs,dev->reg_mirror,HWIF_VCMD_START_TRIGGER,0);
-		return -ERESTARTSYS;
+	if (left <= 0) {
+		LOG_ERR("core %u: cmdbuf %u %s\n", dev->core_id, cmdbuf_id, left ? "interrupted" : "timed out");
+		return left ? left : -ETIMEDOUT;
 	}
 
 	/** statistics the total cycles*/
@@ -2322,6 +2322,7 @@ static int hantrovcmd_mmap(struct file *filp, struct vm_area_struct *vma)
 	dma_addr_t phy_addr = (vma->vm_pgoff << PAGE_SHIFT);
 	dma_addr_t bus_addr = 0;
 	u32* cpu_vaddr = NULL;
+	bool cached = false;
 	int ret = 0;
 
 	LOG_DBG("hantrovcmd_mmap, phy_addr=%llx\n", (long long unsigned int)phy_addr);
@@ -2346,9 +2347,15 @@ static int hantrovcmd_mmap(struct file *filp, struct vm_area_struct *vma)
 		bus_addr = vcmd_buf_mem_pool.busAddress;
 		size = vcmd_buf_mem_pool.size;
 	} else if (vcmd_fb_lookup((unsigned long)phy_addr, &size) == 0) {
-		/* AX630C-PORT: a frame-buffer allocation (#45). Same writecombine
-		 * remap_pfn_range path as the pools below. */
+		/* AX630C-PORT: a frame-buffer allocation (#45). Only the encoder writes
+		 * it. Uncached reads of its output would take longer than the encoding,
+		 * so userspace reads through the cache and invalidates it after each
+		 * job. A writable mapping could put stale lines over the output. */
+		if (vma->vm_flags & VM_WRITE)
+			return -EACCES;
+		vm_flags_clear(vma, VM_MAYWRITE);
 		bus_addr = phy_addr;
+		cached = true;
 	} else {
 		LOG_ERR("hantrovcmd_mmap, Unknown phy_addr(%llx), mmap failed\n", (long long unsigned int)phy_addr);
 		return -ENXIO;
@@ -2373,7 +2380,8 @@ static int hantrovcmd_mmap(struct file *filp, struct vm_area_struct *vma)
 			return -EINVAL;
 		}
 		vma->vm_pgoff = 0;
-		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
+		if (!cached)
+			vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
 		ret = remap_pfn_range(vma, vma->vm_start, pfn, user_bytes,
 				      vma->vm_page_prot);
 		if (ret) {
@@ -2665,6 +2673,9 @@ static int hantrovcmd_release(struct inode *inode, struct file *filp)
 		for (core_id = 0; core_id < venc_vcmd_core_num; core_id++) {
 			if (down_interruptible(&vcmd_reserve_cmdbuf_sem[dev[core_id].vcmd_core_cfg.sub_module_type]))
 					goto error;
+			/* AX630C-PORT: or a job running on the next core would be started a second time */
+			vcmd_aborted = 0;
+			restart_cmdbuf = NULL;
 			spin_lock_irqsave(dev[core_id].spinlock, flags);
 			new_cmdbuf_node = dev[core_id].list_manager.head;
 			while (1) {
@@ -2713,7 +2724,7 @@ static int hantrovcmd_release(struct inode *inode, struct file *filp)
 						vcmd_write_register_value((const void *)dev[core_id].hwregs,
 									  dev[core_id].reg_mirror, HWIF_VCMD_START_TRIGGER, 0);
 						vcmd_aborted = 1;
-						dev->software_triger_abort = 1;
+						dev[core_id].software_triger_abort = 1; /* AX630C-PORT: was core 0 */
 #ifdef VCMD_DEBUG_INTERNAL
 						printk_vcmd_register_debug(
 							(const void *)dev[core_id].hwregs,
@@ -2734,9 +2745,10 @@ static int hantrovcmd_release(struct inode *inode, struct file *filp)
 											       dev[core_id].reg_mirror, HWIF_VCMD_WORK_STATE));
 							}
 							mdelay(10); // wait 10ms
-							if (loop_count > 100) { // too long
-								/* AX630C-PORT: reset the block, or nothing would ever run again */
-								LOG_ERR("vcmd: too long before vcmd core to IDLE state, resetting it\n");
+							if (loop_count >= 10) {
+								/* AX630C-PORT: longer than any job. Reset the block, or nothing
+								 * would ever run again. Was 1 s, with interrupts off. */
+								LOG_ERR("vcmd: core %u does not get idle, resetting it\n", core_id);
 								enc_reset_system(core_id);
 								vcmd_reset_asic(&dev[core_id]);
 								break;
@@ -2819,7 +2831,7 @@ static int hantrovcmd_release(struct inode *inode, struct file *filp)
 						// remove first linked cmdbuf from list
 						vcmd_delink_rm_cmdbuf(&dev[core_id], new_cmdbuf_node);
 					}
-					dev->software_triger_abort = 0;
+					dev[core_id].software_triger_abort = 0;
 					release_cmdbuf_num++;
 					LOG_DBG("release reserved cmdbuf\n");
 				} else if (vcmd_aborted && !cmdbuf_obj_temp->cmdbuf_run_done) {
@@ -4099,6 +4111,10 @@ int hantroenc_vcmd_init(void)
 		result = read_main_module_all_registers(i);
 		if (result) {
 			vcmd_free_irqs(venc_vcmd_core_num);
+			/* AX630C-PORT: the glue tries again with one core */
+			for (k = 0; k < venc_vcmd_core_num; k++)
+				release_cmdbuf_node_cleanup(&hantrovcmd_data[k].list_manager);
+			release_process_node_cleanup(&global_process_manager);
 			vcmd_release_IO();
 			goto err;
 		}
@@ -4227,15 +4243,17 @@ static int vcmd_reserve_IO(void)
 			continue;
 		}
 
-		found_hw = 1;
+		found_hw++;
 
 		LOG_DBG("vcmd: HW at base <0x%llx> with ID <0x%08x>\n",
 			(unsigned long long)hantrovcmd_data[i].vcmd_core_cfg.vcmd_base_addr, hwid);
 	}
 
-	if (found_hw == 0) {
-		LOG_ERR("vcmd: NO ANY HW found!!\n");
-		return -1;
+	/* AX630C-PORT: the self-test would run on the missing one through a NULL pointer */
+	if (found_hw != venc_vcmd_core_num) {
+		LOG_ERR("vcmd: only %u of %d cores found\n", found_hw, venc_vcmd_core_num);
+		vcmd_release_IO();
+		return -ENODEV;
 	}
 
 	return 0;

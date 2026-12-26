@@ -11,7 +11,7 @@
  * docs/vcmd-cma-unblock.md.
  *
  * The kernel never maps this memory: only the encoder DMAs it and userspace
- * mmaps it (write-combining) through the char device, so the reserved-memory
+ * mmaps it (cached, read-only) through the char device, so the reserved-memory
  * node is a plain `no-map` region rather than a dma pool, and this file is
  * pure address-space bookkeeping.
  */

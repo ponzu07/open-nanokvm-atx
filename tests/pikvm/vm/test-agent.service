@@ -1,0 +1,6 @@
+[Unit]
+Description=Runs what the test sends
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -Iu /pikvm-test/agent.py

@@ -1,0 +1,22 @@
+[Unit]
+Description=PiKVM - IPMI server
+# NanoKVMのモードで有効にしても、その場では動かさない
+Requisite=kvmd.service
+After=kvmd.service
+
+[Service]
+User=kvmd-ipmi
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+# 利用者が有効にしても、パスワードを決めるまでは動かさない
+ExecCondition=/bin/grep -q "^[^#]" /etc/kvmd/ipmipasswd
+ExecStart=/usr/bin/python3 -Im kvmd.apps.ipmi --run
+Restart=always
+RestartSec=3
+TimeoutStopSec=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+
+# 仕組みとして弱いので、ほかと違って、利用者が有効にするまで動かさない
+[Install]
+WantedBy=pikvm.target

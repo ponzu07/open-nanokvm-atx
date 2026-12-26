@@ -1,0 +1,2 @@
+# リリースの署名に使う鍵。ここにある鍵で署名したパッケージだけを受け入れる。作り方はdocs/release.mdにある。
+# release namespaces="open-nanokvm-atx" ssh-ed25519 公開鍵

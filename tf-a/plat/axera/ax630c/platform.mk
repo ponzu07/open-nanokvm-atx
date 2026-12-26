@@ -19,9 +19,13 @@ BL31_SOURCES		+=	${GICV2_SOURCES}				\
 				lib/cpus/aarch64/cortex_a53.S			\
 				plat/axera/ax630c/ax630c.c			\
 				plat/axera/ax630c/ax630c_helpers.S		\
+				plat/axera/ax630c/loader.S			\
 				plat/common/aarch64/crash_console_helpers.S	\
 				plat/common/plat_gicv2.c			\
 				plat/common/plat_psci_common.c
+
+# The program from boot/, given as LOADER=path
+$(eval $(call add_define_val,LOADER,'"$(LOADER)"'))
 
 # The second core waits in the boot ROM until PSCI releases it.
 COLD_BOOT_SINGLE_CPU	:=	1

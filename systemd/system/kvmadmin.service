@@ -1,0 +1,52 @@
+[Unit]
+Description=NanoKVM Admin
+After=network.target nanokvm.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=kvmadmin
+# rootで直したファイルも読めるように、持ち主をそろえる
+ExecStartPre=+/bin/sh -ec 'install -d -m 0700 /etc/kvmadmin; chown -R kvmadmin: /etc/kvmadmin'
+# 公式のサーバーと同じ証明書を使い、HTTPで動く設定なら、こちらもHTTPで動く。
+# 設定のファイルにはほかの鍵もあるので、要る1行だけを渡す
+ExecStartPre=+/bin/sh -c 'cd /etc/kvm; install -m 0400 -o kvmadmin server.crt server.key /run/kvmadmin; grep ^proto: server.yaml >/run/kvmadmin/proto; :'
+ExecStart=/usr/lib/nanokvm/kvmadmin
+RuntimeDirectory=kvmadmin
+# 証明書の入れ替え中のように、すぐに直る失敗もあるので、間を空けながら、諦めずに起動し直す
+Restart=on-failure
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+
+ProtectSystem=strict
+ReadWritePaths=-/etc/kvmadmin
+# パスワードの計算に使った19MiBを、glibcがスレッドごとに抱え続けないようにする
+Environment=MALLOC_MMAP_THRESHOLD_=131072
+MemoryMax=64M
+TasksMax=64
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

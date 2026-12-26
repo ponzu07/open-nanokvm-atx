@@ -1,0 +1,124 @@
+Debian 13の古いpyghmi、aiohttp、Python 3.13でも動くようにする。
+Python 3.12からは、待つ時間が切れる瞬間に届いた知らせがなくなり、ページを開いても映像が始まらないことがある。
+aiohttpの読み取りに割り込む回避策は、Debian 13では失敗し、共有メモリーを使わないVNCに映像が出なくなる。避けていた不具合も、もうない。
+
+diff --git a/kvmd/aiotools.py b/kvmd/aiotools.py
+--- a/kvmd/aiotools.py
++++ b/kvmd/aiotools.py
+@@ -263,10 +263,8 @@ class AioNotifier:
+             mask = await self.__queue.get()
+         else:
+             try:
+-                mask = await asyncio.wait_for(
+-                    asyncio.ensure_future(self.__queue.get()),
+-                    timeout=timeout,
+-                )
++                # Not wrapped in a task: since Python 3.12 a timeout would lose what the task has just got
++                mask = await asyncio.wait_for(self.__queue.get(), timeout=timeout)
+             except asyncio.TimeoutError:
+                 return -1
+         while not self.__queue.empty():
+diff --git a/kvmd/apps/ipmi/auth.py b/kvmd/apps/ipmi/auth.py
+--- a/kvmd/apps/ipmi/auth.py
++++ b/kvmd/apps/ipmi/auth.py
+@@ -44,6 +44,13 @@ class IpmiAuthManager:
+         creds = self.__get_credentials(int(time.time()))
+         return creds.get(user)
+ 
++    # pyghmi before 1.6 calls these two instead of get()
++    def __contains__(self, user: str) -> bool:
++        return (self.get(user) is not None)
++
++    def __getitem__(self, user: str) -> str:
++        return (self.get(user) or "")
++
+     @functools.lru_cache(maxsize=1)
+     def __get_credentials(self, ts: int) -> dict[str, str]:
+         _ = ts
+diff --git a/kvmd/apps/kvmd/switch/proto.py b/kvmd/apps/kvmd/switch/proto.py
+--- a/kvmd/apps/kvmd/switch/proto.py
++++ b/kvmd/apps/kvmd/switch/proto.py
+@@ -130,7 +130,7 @@ class UnitState(Unpackable):  # pylint: disable=too-many-instance-attributes
+ 
+     __struct = struct.Struct("<HHHBBHHHHHHBBBHHHHBxBBB28x")
+ 
+-    def compare_edid(self, ch: int, edid: ("Edid" | None)) -> bool:
++    def compare_edid(self, ch: int, edid: "Edid | None") -> bool:
+         if edid is None:
+             # Сойдет любой невалидный EDID
+             return (not self.video_edid[ch])
+@@ -325,7 +325,7 @@ class Response:
+     body:   Unpackable
+ 
+     @classmethod
+-    def unpack(cls, msg: bytes) -> ("Response" | None):
++    def unpack(cls, msg: bytes) -> "Response | None":
+         header = Header.unpack(msg)
+         match header.op:
+             case Header.NAK:
+diff --git a/kvmd/clients/streamer.py b/kvmd/clients/streamer.py
+--- a/kvmd/clients/streamer.py
++++ b/kvmd/clients/streamer.py
+@@ -25,7 +25,6 @@ import asyncio
+ import contextlib
+ import dataclasses
+ import functools
+-import types
+ 
+ from typing import Callable
+ from typing import Awaitable
+@@ -180,7 +179,6 @@ class HttpStreamerClient(BaseHttpClient, BaseStreamerClient):
+ 
+                     htclient.raise_not_200(resp)
+                     reader = aiohttp.MultipartReader.from_response(resp)
+-                    self.__patch_stream_reader(reader.resp.content)
+ 
+                     async def read_frame(key_required: bool) -> dict:
+                         _ = key_required
+@@ -203,19 +201,6 @@ class HttpStreamerClient(BaseHttpClient, BaseStreamerClient):
+ 
+                     yield read_frame
+ 
+-    def __patch_stream_reader(self, reader: aiohttp.StreamReader) -> None:
+-        # https://github.com/pikvm/pikvm/issues/92
+-        # Infinite looping in BodyPartReader.read() because _at_eof flag.
+-
+-        orig_read = reader.read
+-
+-        async def read(self: aiohttp.StreamReader, n: int=-1) -> bytes:  # pylint: disable=invalid-name
+-            if self.is_eof():
+-                raise StreamerTempError("StreamReader.read(): Reached EOF")
+-            return (await orig_read(n))
+-
+-        reader.read = types.MethodType(read, reader)  # type: ignore
+-
+     def __str__(self) -> str:
+         return "HttpStreamerClient()"
+ 
+diff --git a/kvmd/inotify.py b/kvmd/inotify.py
+--- a/kvmd/inotify.py
++++ b/kvmd/inotify.py
+@@ -231,10 +231,7 @@ class Inotify:
+     async def get_event(self, timeout: float=1.0) -> (InotifyEvent | None):
+         assert timeout > 0
+         try:
+-            return (await asyncio.wait_for(
+-                asyncio.ensure_future(self.__events_q.get()),
+-                timeout=timeout,
+-            ))
++            return (await asyncio.wait_for(self.__events_q.get(), timeout=timeout))
+         except asyncio.TimeoutError:
+             return None
+ 
+diff --git a/kvmd/plugins/msd/__init__.py b/kvmd/plugins/msd/__init__.py
+--- a/kvmd/plugins/msd/__init__.py
++++ b/kvmd/plugins/msd/__init__.py
+@@ -131,7 +131,7 @@ class BaseMsdWriter:
+ 
+ 
+ class BaseMsd(BasePlugin):
+-    def __init__(self, c: Section, nbd: NbdClient) -> None:
++    def __init__(self, c: Section, nbd: "NbdClient") -> None:
+         super().__init__(c)
+         _ = nbd
+ 

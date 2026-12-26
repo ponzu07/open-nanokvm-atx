@@ -16,16 +16,36 @@
 
 	aliases {
 		ethernet0 = &gmac;
+		i2c0 = &i2c0;
+		i2c7 = &i2c7;
 		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
 	};
 
+	/*
+	 * eMMCに区画表はない。並びはSPLが決めていて、純正と同じ。
+	 * fsck.repairは、ファイルシステムを直すときに、尋ねずに直させる。答える人がいない。
+	 */
 	chosen {
+		bootargs = "blkdevparts=mmcblk0:768K(spl),512K(ddrinit),256K(atf),256K(atf_b),1536K(uboot),1536K(uboot_b),1M(env),6M(logo),6M(logo_b),1M(optee),1M(optee_b),1M(dtb),1M(dtb_b),64M(kernel),64M(kernel_b),128M(boot),-(rootfs) net.ifnames=0 fsck.repair=yes";
 		stdout-path = "serial0:115200n8";
 	};
 
 	memory@40000000 {
 		device_type = "memory";
 		reg = <0x0 0x40000000 0x0 0x40000000>;
+	};
+
+	/* 基板の橙色のLED。純正と同じく、動いている間は脈のように光る。 */
+	leds {
+		compatible = "gpio-leds";
+
+		led-heartbeat {
+			label = "sys-heartbeat";
+			gpios = <&gpio0 23 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "heartbeat";
+		};
 	};
 
 	/* LT6911が音声のクロックも出すので、設定するものはない。 */
@@ -122,7 +142,9 @@
 	gpio_pins: gpio-pins {
 		gpio {
 			pins = "VI_D5", "VI_D6", "VI_D7", "TMS", "UART3_RXD",
-			       "EPHY_RSTN", "CDTX_L0N", "CDTX_L0P", "CDTX_L3P";
+			       "EPHY_RSTN", "CDTX_L0N", "CDTX_L0P", "CDTX_L1N",
+			       "CDTX_L3P", "CDTX_L4N", "CDTX_L4P", "GPIO3_A2",
+			       "SD_PWR_EN";
 			drive-strength = <3>;
 			bias-disable;
 			input-schmitt-disable;
@@ -188,6 +210,16 @@
 		};
 	};
 
+	i2c7_pins: i2c7-pins {
+		i2c7-scl-sda {
+			pins = "VI_D8", "VI_D9";
+			function = "i2c7";
+			drive-strength = <3>;
+			bias-pull-up;
+			input-schmitt-disable;
+		};
+	};
+
 	i2s0_pins: i2s0-pins {
 		i2s0-slave-in {
 			pins = "VI_D1", "VI_D4", "VI_CLK0";
@@ -228,17 +260,38 @@
 			input-schmitt-disable;
 		};
 	};
+
+	uart1_pins: uart1-pins {
+		uart1-txd-rxd {
+			pins = "UART1_TXD", "UART1_RXD";
+			function = "uart1";
+			drive-strength = <3>;
+			bias-pull-up;
+			input-schmitt-disable;
+		};
+	};
+
+	uart2_pins: uart2-pins {
+		uart2-txd-rxd {
+			pins = "UART2_TXD", "UART2_RXD";
+			function = "uart2";
+			drive-strength = <3>;
+			bias-pull-up;
+			input-schmitt-disable;
+		};
+	};
 };
 
 /*
  * atx-powerとatx-resetはボタン、atx-hdd-ledとatx-power-ledはPCのLED。
  * LEDは点灯中に0が読める。gpio2の10から19の端子はD-PHYの送信側と共用なので、
  * GPIOにするときに、pinctrlが送信側を止める。
+ * oled-resetは0でOLEDをリセットし、usr-buttonは押すと0になる。
  */
 &gpio0 {
 	gpio-line-names = "", "", "", "", "", "", "", "atx-power";
 	/* 使わない線は、serverにも触らせない。 */
-	gpio-reserved-ranges = <0 5>, <8 13>, <22 10>;
+	gpio-reserved-ranges = <0 5>, <8 13>, <22 1>, <24 8>;
 };
 
 &gpio1 {
@@ -249,13 +302,28 @@
 &gpio2 {
 	gpio-line-names =
 		"", "", "", "", "", "", "", "",
-		"", "", "atx-hdd-led", "atx-power-led";
-	gpio-reserved-ranges = <0 10>, <12 5>, <18 14>;
+		"", "", "atx-hdd-led", "atx-power-led", "oled-reset";
+	gpio-reserved-ranges = <0 10>, <13 4>, <20 12>;
+};
+
+&gpio3 {
+	gpio-line-names = "", "", "usr-button";
+	gpio-reserved-ranges = <0 2>, <3 29>;
 };
 
 &uart0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0_pins>;
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pins>;
+};
+
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pins>;
 };
 
 /*
@@ -331,6 +399,8 @@
 		hdmi-power-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 		loopout-gpios = <&gpio0 21 GPIO_ACTIVE_LOW>,
 				<&gpio2 17 GPIO_ACTIVE_LOW>;
+		hdmi-rx-detect-gpios = <&gpio2 18 GPIO_ACTIVE_LOW>;
+		hdmi-tx-detect-gpios = <&gpio2 19 GPIO_ACTIVE_LOW>;
 
 		port {
 			lt6911_out: endpoint {
@@ -340,6 +410,14 @@
 			};
 		};
 	};
+};
+
+/* 状態表示のOLED。nanokvm-uiが/dev/i2c-7から直接描く。 */
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7_pins>;
+	clock-frequency = <400000>;
+	i2c-sda-hold-time-ns = <500>;
 };
 
 &i2s_slv0 {

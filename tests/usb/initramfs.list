@@ -1,0 +1,8 @@
+# 試験のカーネルに埋め込むもの。パスはカーネルのソースから見た場所
+dir /bin 0755 0 0
+dir /dev 0755 0 0
+dir /disk 0755 0 0
+dir /root 0755 0 0
+file /bin/busybox ../busybox 0755 0 0
+file /init ../../../tests/usb/init 0755 0 0
+nod /dev/console 0600 0 0 c 5 1

@@ -1,0 +1,5 @@
+[Service]
+ExecStart=/usr/sbin/tailscaled
+
+[Install]
+WantedBy=multi-user.target

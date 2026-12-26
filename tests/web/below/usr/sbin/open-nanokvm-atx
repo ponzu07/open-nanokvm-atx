@@ -1,0 +1,18 @@
+#!/bin/sh
+# リリースを入れるプログラムの代わり。リリースのファイルは、inspectが答えるJSONそのもの
+set -eu
+if [ -e /run/below/refusal ]; then
+    cat /run/below/refusal >&2
+    exit 1
+fi
+case "$1" in
+inspect) cat "$2" ;;
+update)
+    for percent in 1 50 100; do
+        echo "$percent"
+        sleep 0.5
+    done
+    cp "$3" /run/below/release
+    ;;
+status) cat /run/below/status ;;
+esac

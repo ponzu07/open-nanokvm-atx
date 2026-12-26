@@ -1,0 +1,4 @@
+[Unit]
+Description=PiKVM
+Wants=kvmd-otg.service kvmd.service kvmd-media.service kvmd-janus.service
+Wants=kvmd-vnc.service kvmd-webterm.service kvmd-nginx.service

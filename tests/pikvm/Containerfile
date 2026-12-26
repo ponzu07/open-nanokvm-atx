@@ -1,0 +1,6 @@
+# ビルド用のイメージに、エミュレーターと、利用者の役をするブラウザーなどを足す
+FROM localhost/open-nanokvm-atx:latest
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium e2fsprogs ffmpeg iproute2 ipmitool \
+    python3-aiohttp python3-bcrypt python3-pil python3-pyotp qemu-system-arm qemu-utils \
+ && rm -rf /var/lib/apt/lists/*

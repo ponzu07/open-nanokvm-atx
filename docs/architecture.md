@@ -6,37 +6,28 @@ description: 部品の役割と、データの流れと、そう作った理由
 
 # 全体の作り
 
-| 部品 | 役割 |
+## 起動と更新
+
+[TF-A](../tf-a)に組み込んだ[ブートローダー](../boot)が[カーネル](../kernel)を起動する。[init](../crates/init)がeMMC上の[Debian](system.md)に移り、カーネルと同じ版のプログラムをsystemdで起動する。純正のシステムは`/stock`に読み取り専用で残す。
+
+[導入プログラム](../crates/open-nanokvm-atx)とブートローダーは、[同じ形式](../crates/layout)で起動した版とログインの有無を記録する。更新後にログインできなければ、次は前の版で起動する。[起動の仕組み](boot.md)
+
+## 映像と操作
+
+[公式のサーバーとページ](server.md)を使う。公式のサーバーは[libkvm](../crates/kvm)を通して映像と音声を受け取る。[PiKVM](pikvm.md)に切り替えると、同じ映像をuStreamerが受け取る。
+
+```
+HDMI -> /dev/video0 -> nanokvm-video -> /run/kvm/video.sock -> libkvm -> サーバー -> ブラウザー
+HDMI -> ALSA -----------------------------------------------> libkvm
+PC   <- /dev/hidg0-2 <-------------------------------------- サーバー <- ブラウザー
+```
+
+[映像の取り込みと圧縮](video.md)は専用のユーザーで動かす。回路が止まったときは、このプログラムだけを再起動できる。
+
+| 機能 | 実装 |
 |---|---|
-| [tf-a](../tf-a) | Trusted Firmware-Aに足す、このSoCの対応 |
-| [boot](../boot) | U-Bootの代わりにカーネルを起動する |
-| [kernel](../kernel) | Linux 6.18 LTSに足すドライバーと設定 |
-| [init](../crates/init) | PID 1。基板の準備、IPアドレスの設定、USBドライブのつなぎ替え、下の3つの見張り |
-| [video](../crates/video) | HDMIの取り込みとH.264への圧縮。エンコーダーの制御は[vc8000e](../crates/vc8000e) |
-| [audio](../crates/audio) | HDMIの音声の取り込み |
-| [server](../crates/server) | HTTPS、ログイン、画面、キーボードとマウス、電源ボタン |
-| [setup](../crates/setup) | 導入時に純正のシステムの上で動き、鍵と設定を作る |
-| [bootimg](../crates/bootimg) | 起動に使うものを、SPLとbootが読める形にする |
-
-```
-HDMI -> /dev/video0 -> video -> /run/video -> server -> WebSocket -> ブラウザー
-HDMI -> ALSA --------> audio -> /run/audio -> server -> WebSocket -> ブラウザー
-PC   <- /dev/hidg0-2 <----------------------- server <- WebSocket <- ブラウザー
-PC   <- USBドライブ <- /dev/nbd0 <----------- server <- WebSocket <- ブラウザーが開いたファイル
-```
-
-プログラムの間の取り決めは[common](../crates/common/src/lib.rs)にある。
-
-## 決めたこと
-
-- **すべてをカーネルに埋め込み、RAMだけで動かす。** 電源が突然切れても壊れない。eMMCに書くのは、導入後の最初のログインの記録だけ。
-- **ディストリビューション、シェル、SSHを入れない。** 更新し続けるものと攻撃される面を減らす。調査には、画面のログと[再起動後に残るログ](boot.md#残るログ)を使う。更新は純正のシステムから行う。
-- **videoをserverから分け、別のユーザーで動かす。** エンコーダーは物理アドレスをそのまま受け取るので、操作できるプログラムはメモリー全体を読み書きできてしまう。ブラウザーから届くデータを扱うserverには触らせない。
-- **WebRTCを使わず、H.264をWebSocketで送りWebCodecsで再生する。** サーバーの部品が大きく減る。WebCodecsはHTTPSのページでしか使えない。
-- **見る人がいる間だけ取り込む。**
-- **前のフレームを送り始めるまで、次のフレームを作らない。** 遅い回線では、枚数とビットレートが下がる代わりに、遅れが溜まらない。何人かで見るときは、いちばん遅い人に合わせる。2秒以上待たせる人は、しばらく外す。
-- **キーフレームを定期的に送らない。** ほかのフレームの何倍も大きく、送るたびに映像が詰まる。見始めたときと、復号をやり直すときだけ送る。
-- **音声は圧縮しない。** 1.5Mbpsで、映像よりずっと小さい。
-- **ディスクイメージを本体に置かない。** PCが読みに来た所だけを、ブラウザーがファイルから送る。イメージの大きさに制限がなく、eMMCにも書かない。ページを閉じるとドライブは外れる。
-- **USBはfull-speedに固定する。** この基板はhigh-speedだと通信エラーが出ることがある。ドライブは1MB/sほどになる。
-- **HDMI分配チップのファームウェアは扱わない。** [別のリポジトリ](https://github.com/ponzu07/nanokvm-pro-lt86102-firmware)で管理し、純正のシステムから書き込む。
+| [キーボード、マウス、仮想ディスク、マイク、USBネットワーク](usb.md) | [usbdev](../crates/usbdev) |
+| [OLEDとUSRボタン](display.md) | [nanokvm-ui](../crates/ui) |
+| [設定の引き継ぎ、ネットワーク、初期化](system.md) | [nanokvm-host](../crates/host) |
+| [複数台の管理](admin.md) | [NanoKVM Admin](../crates/kvmadmin) |
+| AIアシスタント | [公式のアシスタント](../support/assistant) |

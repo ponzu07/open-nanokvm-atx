@@ -1,8 +1,6 @@
 //! イメージの展開。CPUではなく、SoCの展開回路(GZIPD)が行う。
 
-use core::arch::asm;
-
-use crate::{fail, read, write};
+use crate::{delay, fail, read, write};
 
 const RESET_SET: u32 = 0x1003_4014;
 const RESET_CLEAR: u32 = 0x1003_8014;
@@ -27,7 +25,7 @@ pub fn expand(from: u32, to: u32, end: u32) {
         fail("イメージの形が違う");
     }
     write(RESET_SET, RESETS);
-    delay();
+    delay(10);
     write(RESET_CLEAR, RESETS);
     write(OUTPUT_LAST, output - 1);
     write(OUTPUT, to / 8);
@@ -42,18 +40,4 @@ pub fn expand(from: u32, to: u32, end: u32) {
             _ => fail("展開できない"),
         }
     }
-}
-
-/// 10マイクロ秒待つ。
-fn delay() {
-    let start = clock();
-    while clock() - start < 240 {}
-}
-
-/// 24MHzで進むカウンター。
-fn clock() -> u64 {
-    let value;
-    // SAFETY: カウンターを読むだけ
-    unsafe { asm!("isb", "mrs {}, cntvct_el0", out(reg) value) };
-    value
 }

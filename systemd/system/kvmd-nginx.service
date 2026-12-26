@@ -1,0 +1,24 @@
+[Unit]
+Description=PiKVM - HTTP entrypoint
+After=network.target kvmd.service
+
+[Service]
+# kvmdは、rootで動くプログラムにはログインを求めないので、rootでは動かさない
+User=kvmd-nginx
+SupplementaryGroups=kvmd-webterm
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+RuntimeDirectory=kvmd-nginx
+LoadCredential=server.crt:/etc/kvm/server.crt
+LoadCredential=server.key:/etc/kvm/server.key
+ExecStartPre=/usr/bin/python3 -Im kvmd.apps.ngxmkconf /usr/share/kvmd/nginx/nginx.conf.mako /run/kvmd-nginx/nginx.conf
+ExecStart=/usr/sbin/nginx -e stderr -c /run/kvmd-nginx/nginx.conf -g "daemon off; pid /run/kvmd-nginx/nginx.pid;"
+ExecReload=/bin/kill -HUP $MAINPID
+KillSignal=SIGQUIT
+KillMode=mixed
+Restart=always
+RestartSec=3
+TimeoutStopSec=3
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=full
+ProtectHome=yes

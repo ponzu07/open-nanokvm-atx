@@ -1,0 +1,43 @@
+この基板のUSBに合わせる。エンドポイントは送信用が7つしかなく、High Speedでは通信エラーが出ることがある。
+
+diff --git a/kvmd/apps/otg/__init__.py b/kvmd/apps/otg/__init__.py
+--- a/kvmd/apps/otg/__init__.py
++++ b/kvmd/apps/otg/__init__.py
+@@ -96,6 +96,11 @@ def _write_bytes(path: str, data: bytes) -> None:
+         file.write(data)
+ 
+ 
++def _is_highspeed() -> bool:
++    # Full speed unless asked: this board can have transfer errors at high speed
++    return os.path.exists("/etc/kvm/usb-highspeed")
++
++
+ # =====
+ class _GadgetConfig:
+     # https://www.kernel.org/doc/Documentation/usb/gadget_configfs.txt
+@@ -253,6 +258,9 @@ class _GadgetConfig:
+             _write(join(func_path, "p_chmask"), 0b11)
+             _write(join(func_path, "p_srate"), 48000)
+             _write(join(func_path, "p_ssize"), 2)
++            # The volume controls take one more endpoint, and then not everything fits
++            _write(join(func_path, "p_mute_present"), 0)
++            _write(join(func_path, "p_volume_present"), 0)
+             desc.append("Microphone")
+         else:
+             _write(join(func_path, "p_chmask"), 0)
+@@ -311,6 +319,7 @@ class _GadgetConfig:
+         _write(join(func_path, "protocol"), hid.protocol)
+         _write(join(func_path, "subclass"), hid.subclass)
+         _write(join(func_path, "report_length"), hid.report_length)
++        _write(join(func_path, "interval"), (4 if _is_highspeed() else 1))  # Both are 1 ms
+         _write_bytes(join(func_path, "report_desc"), hid.report_descriptor)
+         self.__setup_function(func, desc, 1, starter, start)
+         self.__hid_instance += 1
+@@ -515,6 +524,7 @@ def _cmd_start(config: Section) -> None:  # pylint: disable=too-many-statements,
+     logger.info("===== Preparing complete =====")
+ 
+     logger.info("Enabling the gadget ...")
++    _write(join(gadget_path, "max_speed"), ("high-speed" if _is_highspeed() else "full-speed"))
+     _write(join(gadget_path, "UDC"), udc)
+     time.sleep(co.init_delay)
+     _chown(join(gadget_path, "UDC"), co.user)

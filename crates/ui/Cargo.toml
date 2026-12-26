@@ -1,0 +1,19 @@
+[package]
+name = "nanokvm-ui"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+common = { path = "../common" }
+crc32fast = "1"
+embedded-graphics = "0.8"
+gpiocdev = "0.8"
+if-addrs = "0.16"
+rustix = { version = "1", features = ["net"] }
+serde_json = "1"
+toml_edit = "0.25"

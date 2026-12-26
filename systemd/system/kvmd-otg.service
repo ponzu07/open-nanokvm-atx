@@ -1,0 +1,8 @@
+[Unit]
+Description=PiKVM - USB devices for the PC
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -Im kvmd.apps.otg start
+ExecStop=/usr/bin/python3 -Im kvmd.apps.otg stop

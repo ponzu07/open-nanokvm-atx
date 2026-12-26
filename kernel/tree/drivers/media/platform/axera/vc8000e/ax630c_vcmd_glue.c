@@ -67,9 +67,11 @@ extern struct vcmd_config vc8000e_vcmd_core_array[];	/* via vc8000_vcmd_cfg.h */
 int vc8000e_vcmd_init(void);			/* vcmd_mem_init() + hantroenc_vcmd_init() */
 int vc8000e_vcmd_cleanup(void);
 
+/* Each has its own VCMD engine. The order is that of vc8000e_vcmd_core_array. */
+enum { CORE_VENC, CORE_JENC, NUM_CORES };
+
 struct ax630c_vcmd {
-	struct clk *clk;
-	struct reset_control *rst;
+	struct reset_control *rst[NUM_CORES];
 };
 
 /*
@@ -86,9 +88,9 @@ int enc_reset_system(u32 core_id)
 {
 	struct ax630c_vcmd *vc = platform_get_drvdata(venc_pdev);
 
-	reset_control_assert(vc->rst);
+	reset_control_assert(vc->rst[core_id]);
 	udelay(10);
-	reset_control_deassert(vc->rst);
+	reset_control_deassert(vc->rst[core_id]);
 	udelay(10);
 	return 0;
 }
@@ -100,10 +102,11 @@ static int ax630c_vcmd_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct ax630c_vcmd *vc;
+	struct clk_bulk_data *clks;
 	struct device_node *rmem_np;
 	struct reserved_mem *rmem;
 	struct resource *res;
-	int idx, irq, ret;
+	int i, idx, ret;
 
 	if (venc_pdev)
 		return -EBUSY;	/* the core is a singleton */
@@ -112,18 +115,25 @@ static int ax630c_vcmd_probe(struct platform_device *pdev)
 	if (!vc)
 		return -ENOMEM;
 
-	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-	if (!res)
-		return -EINVAL;
+	for (i = 0; i < NUM_CORES; i++) {
+		res = platform_get_resource(pdev, IORESOURCE_MEM, i);
+		if (!res)
+			return -EINVAL;
+		/*
+		 * The core's initial self-test cmdbuf completes in hardware,
+		 * but without an IRQ nothing wakes the wait queue and probe
+		 * hangs (proven on device).
+		 */
+		ret = platform_get_irq(pdev, i);
+		if (ret < 0)
+			return ret;
+		vc8000e_vcmd_core_array[i].vcmd_base_addr = res->start;
+		vc8000e_vcmd_core_array[i].vcmd_irq = ret;
 
-	/*
-	 * The core's initial self-test cmdbuf completes in hardware, but
-	 * without an IRQ nothing wakes the wait queue and probe hangs (proven
-	 * on device).
-	 */
-	irq = platform_get_irq(pdev, 0);
-	if (irq < 0)
-		return irq;
+		vc->rst[i] = devm_reset_control_get_exclusive_by_index(dev, i);
+		if (IS_ERR(vc->rst[i]))
+			return dev_err_probe(dev, PTR_ERR(vc->rst[i]), "reset %d\n", i);
+	}
 
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
 	if (ret)
@@ -162,56 +172,50 @@ static int ax630c_vcmd_probe(struct platform_device *pdev)
 	vcmd_fb_set_region(rmem->base, rmem->size);
 	dev_info(dev, "framebuf carveout %pa + %pa\n", &rmem->base, &rmem->size);
 
-	vc->clk = devm_clk_get(dev, NULL);
-	if (IS_ERR(vc->clk)) {
-		ret = dev_err_probe(dev, PTR_ERR(vc->clk), "venc clock\n");
-		goto err_rmem;
-	}
-	ret = clk_prepare_enable(vc->clk);
-	if (ret) {
-		dev_err(dev, "venc clock enable failed: %d\n", ret);
+	ret = devm_clk_bulk_get_all_enabled(dev, &clks);
+	if (ret < 0) {
+		dev_err_probe(dev, ret, "clocks\n");
 		goto err_rmem;
 	}
 
-	vc->rst = devm_reset_control_get_exclusive(dev, NULL);
-	if (IS_ERR(vc->rst)) {
-		ret = dev_err_probe(dev, PTR_ERR(vc->rst), "venc reset\n");
-		goto err_clk;
-	}
-	ret = reset_control_deassert(vc->rst);
-	if (ret) {
-		dev_err(dev, "venc reset deassert failed: %d\n", ret);
-		goto err_clk;
+	for (i = 0; i < NUM_CORES; i++) {
+		ret = reset_control_deassert(vc->rst[i]);
+		if (ret) {
+			dev_err(dev, "reset %d deassert failed: %d\n", i, ret);
+			goto err_rmem;
+		}
 	}
 
 	platform_set_drvdata(pdev, vc);
 	venc_pdev = pdev;
 	vcmd_fb_set_dev(dev);	/* dma-buf imports attach here (#60) */
 
-	/* Single VC8000E encoder core (JPEG/jenc is a separate device here). */
-	venc_vcmd_core_num = 1;
-	vc8000e_vcmd_core_array[0].vcmd_base_addr = (unsigned long)res->start;
-	vc8000e_vcmd_core_array[0].vcmd_irq = irq;
-
+	venc_vcmd_core_num = NUM_CORES;
 	ret = vc8000e_vcmd_init();
 	if (ret) {
+		/* The screen matters more than MJPEG: go on without the JPEG core. */
+		dev_warn(dev, "both encoders failed: %d, trying the video encoder alone\n", ret);
+		reset_control_assert(vc->rst[CORE_JENC]);
+		venc_vcmd_core_num = 1;
+		ret = vc8000e_vcmd_init();
+	}
+	if (ret) {
 		dev_err(dev, "vc8000e_vcmd_init failed: %d\n", ret);
-		goto err_reset;
+		goto err_core;
 	}
 
-	dev_info(dev, "VC8000E VCMD engine up (base %pa, irq %d)\n",
-		 &res->start, irq);
+	dev_info(dev, "%s ready, %lu MHz\n",
+		 venc_vcmd_core_num == NUM_CORES ? "video and JPEG encoders" : "video encoder",
+		 clk_get_rate(clks[0].clk) / 1000000);
 	return 0;
 
-err_reset:
+err_core:
 	venc_pdev = NULL;
 	vcmd_fb_set_dev(NULL);
 	/*
-	 * Leave the block DEASSERTED: that is the end state after a vendor
+	 * Leave the blocks DEASSERTED: that is the end state after a vendor
 	 * encode too, so a later reload still finds live hardware.
 	 */
-err_clk:
-	clk_disable_unprepare(vc->clk);
 err_rmem:
 	of_reserved_mem_device_release(dev);
 	return ret;
@@ -219,14 +223,10 @@ err_rmem:
 
 static void ax630c_vcmd_remove(struct platform_device *pdev)
 {
-	struct ax630c_vcmd *vc = platform_get_drvdata(pdev);
-	struct device *dev = &pdev->dev;
-
 	vc8000e_vcmd_cleanup();
 	vcmd_fb_set_dev(NULL);
 	venc_pdev = NULL;
-	clk_disable_unprepare(vc->clk);
-	of_reserved_mem_device_release(dev);
+	of_reserved_mem_device_release(&pdev->dev);
 }
 
 static const struct of_device_id ax630c_vcmd_of_match[] = {

@@ -1,0 +1,15 @@
+[Unit]
+Description=/data and the virtual disk
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=local-fs.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+# サーバーがrootで使う場所。誰でも書ける/dev/shmにあるので、一般の利用者のサービスより先に作っておく
+ExecStartPre=-/usr/bin/mkdir /dev/shm/tmp
+ExecStartPre=-/usr/bin/ln -sT /kvmapp /dev/shm/kvmapp
+ExecStart=/usr/lib/nanokvm/usbdev disk restart

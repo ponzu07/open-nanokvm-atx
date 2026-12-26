@@ -1,0 +1,10 @@
+[Unit]
+Description=Choose the address of eth0
+Requires=systemd-networkd.service
+After=systemd-networkd.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/lib/nanokvm/nanokvm-host network
+Restart=always
+RestartSec=2

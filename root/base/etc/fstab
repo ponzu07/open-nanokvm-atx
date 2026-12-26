@@ -1,0 +1,5 @@
+# 区画の並びは、カーネルに渡すblkdevpartsで決まる。/bootと、純正と分け合うものは、
+# 土台のパッケージのユニット(boot.mount、etc-kvm.mountなど)がマウントする
+/dev/mmcblk0p17  /      ext4  noatime,errors=remount-ro                0 1
+# usbdev diskがマウントする。PiKVMは、この行を見てイメージの置き場所を知る
+/stock/data      /data  none  bind,rw,noauto,X-kvmd.otgmsd-root=/data  0 0

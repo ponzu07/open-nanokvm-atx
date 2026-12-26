@@ -1,0 +1,14 @@
+[Unit]
+Description=Low power: no HDMI capture while nobody is watching
+# 取り込みチップの電源は、下のファイルを見て、映像プログラムが切り、入れる
+Wants=nanokvm-video.service
+After=nanokvm-video.service
+
+[Service]
+ExecStartPre=/usr/bin/install -Dm644 /dev/null /run/kvm/low-power
+# サーバーは、プロセスが動いているかどうかで、省電力かどうかを見分ける
+ExecStart=/usr/bin/sleep infinity
+ExecStopPost=/usr/bin/rm -f /run/kvm/low-power
+
+[Install]
+WantedBy=multi-user.target

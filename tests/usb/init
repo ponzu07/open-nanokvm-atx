@@ -1,0 +1,13 @@
+#!/bin/busybox sh
+# 自作のinitと同じ形にディスクをマウントして、systemdを始める
+/bin/busybox --install -s /bin
+mount -t devtmpfs dev /dev
+mount -t ext4 -o ro,noatime /dev/vda /disk
+mount -o bind /disk/open-nanokvm-atx/root /root
+mount -o bind /disk /root/stock
+umount /disk
+mount -o move /dev /root/dev
+mount -t tmpfs -o mode=755 run /root/run
+mkdir /root/run/open-nanokvm-atx
+ln -s /var/lib/open-nanokvm-atx/releases/test /root/run/open-nanokvm-atx/release
+exec switch_root /root /sbin/init

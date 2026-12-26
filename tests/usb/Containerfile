@@ -1,0 +1,5 @@
+# ビルド用のイメージに、エミュレーターを足す
+FROM localhost/open-nanokvm-atx:latest
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends e2fsprogs qemu-system-arm \
+ && rm -rf /var/lib/apt/lists/*

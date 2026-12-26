@@ -1,0 +1,29 @@
+From: open-nanokvm-atx <noreply@example.invalid>
+Subject: [PATCH] usb: gadget: f_hid: answer GET_REPORT at once
+
+GET_REPORT waits 2.5 seconds for an answer from user space, and a host that
+asks for every report of a keyboard that way gets one key press in that
+time. No program here gives answers. Linux 4.19, which the board comes
+with, sent an empty report at once.
+---
+ drivers/usb/gadget/function/f_hid.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
+--- a/drivers/usb/gadget/function/f_hid.c
++++ b/drivers/usb/gadget/function/f_hid.c
+@@ -25,10 +25,10 @@
+ #define HIDG_MINORS	4
+ 
+ /*
+- * Most operating systems seem to allow for 5000ms timeout, we will allow
+- * userspace half that time to respond before we return an empty report.
++ * Userspace does not follow these requests. Answer at once with the last report
++ * it has given, or an empty one: some firmware does not wait for long.
+  */
+-#define GET_REPORT_TIMEOUT_MS 2500
++#define GET_REPORT_TIMEOUT_MS 0
+ 
+ static int major, minors;
+ 
+--

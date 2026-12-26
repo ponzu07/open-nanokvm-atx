@@ -1,0 +1,152 @@
+# PiKVMの元の値から、このKVMのために変えるもの。
+# 自分の設定は/etc/kvmd/override.yamlに書く。このファイルは、リリースごとに入れ替わる。
+
+kvmd:
+    auth:
+        usc:
+            kvmd_users: [root, kvmd-vnc, kvmd-ipmi]
+            kvmd_groups: []
+        external:
+            type: nanokvm
+
+    info:
+        hw:
+            platform: /run/kvmd/platform
+            # Raspberry Piだけにある、電圧などを調べる道具の代わり。いつも異常なし
+            vcgencmd_cmd: [/bin/sh, -c, "echo 0x0"]
+
+    ocr:
+        tessdata: /usr/share/tesseract-ocr/5/tessdata
+
+    hid:
+        type: otg
+
+    # /dev/kvmd-gpioの線の番号は、prepareが決める
+    atx:
+        type: gpio
+        power_switch_pin: 0
+        reset_switch_pin: 1
+        power_led_pin: 2
+        power_led_inverted: true
+        hdd_led_pin: 3
+        hdd_led_inverted: true
+        click_delay: 1
+        long_click_delay: 5
+
+    msd:
+        type: otg
+        # /dataは、いつも書き込める
+        remount_cmd: /bin/true
+
+    streamer:
+        # 見る人がいなくても動かし、解像度と、映像が届いているかを調べ続ける
+        forever: true
+        desired_fps:
+            default: 0
+            max: 60
+        h264_bitrate:
+            default: 8000
+            min: 100
+            max: 10000
+        cmd:
+            - "/usr/lib/kvmd/bin/ustreamer"
+            - "--kvm-socket=/run/kvm/video.sock"
+            - "--slowdown"
+            - "--quality={quality}"
+            - "--desired-fps={desired_fps}"
+            - "--unix={unix}"
+            - "--unix-rm"
+            - "--unix-mode=0660"
+            - "--exit-on-parent-death"
+            - "--process-name-prefix={process_name_prefix}"
+            - "--notify-parent"
+            - "--no-log-colors"
+            - "--jpeg-sink=kvmd::ustreamer::jpeg"
+            - "--jpeg-sink-mode=0660"
+            - "--h264-sink=kvmd::ustreamer::h264"
+            - "--h264-sink-mode=0660"
+            - "--h264-bitrate={h264_bitrate}"
+            - "--h264-gop={h264_gop}"
+
+    gpio:
+        drivers:
+            otgconf: {type: otgconf}
+            nanokvm: {type: nanokvm}
+        scheme:
+            hid.usb0: {driver: otgconf, mode: output, pin: hid.usb0, pulse: false}
+            hid.usb1: {driver: otgconf, mode: output, pin: hid.usb1, pulse: false}
+            hid.usb2: {driver: otgconf, mode: output, pin: hid.usb2, pulse: false}
+            mass_storage.usb0: {driver: otgconf, mode: output, pin: mass_storage.usb0, pulse: false}
+            ncm.usb0: {driver: otgconf, mode: output, pin: ncm.usb0, pulse: false}
+            uac2.usb0: {driver: otgconf, mode: output, pin: uac2.usb0, pulse: false}
+            ssh: {driver: nanokvm, mode: output, pin: ssh, pulse: false}
+            mdns: {driver: nanokvm, mode: output, pin: mdns, pulse: false}
+            loopout: {driver: nanokvm, mode: output, pin: loopout, pulse: false}
+            hdmi: {driver: nanokvm, mode: output, pin: hdmi, switch: false}
+            nanokvm: {driver: nanokvm, mode: output, pin: nanokvm, switch: false}
+        view:
+            header:
+                title: Options
+            table:
+                - ["#USB devices for the PC"]
+                - ["#Keyboard", hid.usb0]
+                - ["#Relative Mouse", hid.usb2]
+                - ["#Absolute Mouse", hid.usb1]
+                - ["#Mass Storage Drive", mass_storage.usb0]
+                - ["#Ethernet", ncm.usb0]
+                - ["#Microphone", uac2.usb0]
+                - []
+                - ["#SSH", ssh]
+                - ["#mDNS", mdns]
+                - ["#HDMI Loop Out", loopout]
+                - ["#Reset HDMI", "hdmi|confirm|Reset"]
+                - ["#Switch to NanoKVM (reboots)", "nanokvm|confirm|Switch"]
+
+    wol:
+        mac: ff:ff:ff:ff:ff:ff
+
+media:
+    memsink:
+        jpeg:
+            sink: "kvmd::ustreamer::jpeg"
+        h264:
+            sink: "kvmd::ustreamer::h264"
+
+vnc:
+    server:
+        tls:
+            x509:
+                cert: /run/credentials/kvmd-vnc.service/server.crt
+                key: /run/credentials/kvmd-vnc.service/server.key
+    memsink:
+        jpeg:
+            sink: "kvmd::ustreamer::jpeg"
+        h264:
+            sink: "kvmd::ustreamer::h264"
+
+janus:
+    cmd:
+        - "/usr/lib/kvmd/bin/janus"
+        - "--disable-colors"
+        - "--interface={src_ip}"
+        - "{o_stun_server}"
+
+# NanoKVMのモードと同じ機器に見せる
+otg:
+    vendor_id: 0x3346
+    product_id: 0x1009
+    manufacturer: sipeed
+    product: NanoKVMPro
+    serial: "0123456789ABCDEF"
+    config: NanoKVMPro
+    endpoints: 10
+    devices:
+        ethernet:
+            enabled: true
+            start: false
+            driver: ncm
+            host_mac: 48:6f:73:74:50:43
+            kvm_mac: 42:61:64:55:53:42
+        audio:
+            enabled: true
+            start: false

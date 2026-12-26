@@ -1,0 +1,7 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- NanoKVM Adminは、これを見てKVMを探す -->
+<service-group>
+  <name replace-wildcards="yes">%h SSH</name>
+  <service><type>_ssh._tcp</type><port>22</port></service>
+</service-group>

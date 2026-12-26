@@ -1,0 +1,159 @@
+From: open-nanokvm-atx <noreply@example.invalid>
+Subject: [PATCH] usb: gadget: storage: separate inquiry string for CD-ROMs
+
+A drive that is switched between disk and CD-ROM needs two names. Add the
+attribute inquiry_string_cdrom, which user space of other KVMs already
+writes. When it is empty, inquiry_string is used as before.
+---
+ drivers/usb/gadget/function/f_mass_storage.c | 37 +++++++++++++++-----
+ drivers/usb/gadget/function/storage_common.c | 17 +++++----
+ drivers/usb/gadget/function/storage_common.h |  5 +--
+ 3 files changed, 40 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/usb/gadget/function/f_mass_storage.c b/drivers/usb/gadget/function/f_mass_storage.c
+--- a/drivers/usb/gadget/function/f_mass_storage.c
++++ b/drivers/usb/gadget/function/f_mass_storage.c
+@@ -1059,6 +1059,7 @@ static int do_verify(struct fsg_common *common)
+ static int do_inquiry(struct fsg_common *common, struct fsg_buffhd *bh)
+ {
+ 	struct fsg_lun *curlun = common->curlun;
++	const char *string;
+ 	u8	*buf = (u8 *) bh->buf;
+ 
+ 	if (!curlun) {		/* Unsupported LUNs are okay */
+@@ -1077,12 +1078,12 @@ static int do_inquiry(struct fsg_common *common, struct fsg_buffhd *bh)
+ 	buf[5] = 0;		/* No special options */
+ 	buf[6] = 0;
+ 	buf[7] = 0;
+-	if (curlun->inquiry_string[0])
+-		memcpy(buf + 8, curlun->inquiry_string,
+-		       sizeof(curlun->inquiry_string));
+-	else
+-		memcpy(buf + 8, common->inquiry_string,
+-		       sizeof(common->inquiry_string));
++	string = curlun->inquiry_string;
++	if (curlun->cdrom && curlun->inquiry_string_cdrom[0])
++		string = curlun->inquiry_string_cdrom;
++	if (!string[0])
++		string = common->inquiry_string;
++	memcpy(buf + 8, string, INQUIRY_STRING_LEN);
+ 	return 36;
+ }
+ 
+@@ -3259,17 +3260,36 @@ CONFIGFS_ATTR(fsg_lun_opts_, nofua);
+ static ssize_t fsg_lun_opts_inquiry_string_show(struct config_item *item,
+ 						char *page)
+ {
+-	return fsg_show_inquiry_string(to_fsg_lun_opts(item)->lun, page);
++	return fsg_show_inquiry_string(to_fsg_lun_opts(item)->lun->inquiry_string,
++				       page);
+ }
+ 
+ static ssize_t fsg_lun_opts_inquiry_string_store(struct config_item *item,
+ 						 const char *page, size_t len)
+ {
+-	return fsg_store_inquiry_string(to_fsg_lun_opts(item)->lun, page, len);
++	return fsg_store_inquiry_string(to_fsg_lun_opts(item)->lun->inquiry_string,
++					page, len);
+ }
+ 
+ CONFIGFS_ATTR(fsg_lun_opts_, inquiry_string);
+ 
++static ssize_t fsg_lun_opts_inquiry_string_cdrom_show(struct config_item *item,
++						      char *page)
++{
++	return fsg_show_inquiry_string(to_fsg_lun_opts(item)->lun->inquiry_string_cdrom,
++				       page);
++}
++
++static ssize_t fsg_lun_opts_inquiry_string_cdrom_store(struct config_item *item,
++						       const char *page,
++						       size_t len)
++{
++	return fsg_store_inquiry_string(to_fsg_lun_opts(item)->lun->inquiry_string_cdrom,
++					page, len);
++}
++
++CONFIGFS_ATTR(fsg_lun_opts_, inquiry_string_cdrom);
++
+ static ssize_t fsg_lun_opts_forced_eject_store(struct config_item *item,
+ 					       const char *page, size_t len)
+ {
+@@ -3289,6 +3309,7 @@ static struct configfs_attribute *fsg_lun_attrs[] = {
+ 	&fsg_lun_opts_attr_cdrom,
+ 	&fsg_lun_opts_attr_nofua,
+ 	&fsg_lun_opts_attr_inquiry_string,
++	&fsg_lun_opts_attr_inquiry_string_cdrom,
+ 	&fsg_lun_opts_attr_forced_eject,
+ 	NULL,
+ };
+diff --git a/drivers/usb/gadget/function/storage_common.c b/drivers/usb/gadget/function/storage_common.c
+--- a/drivers/usb/gadget/function/storage_common.c
++++ b/drivers/usb/gadget/function/storage_common.c
+@@ -362,9 +362,9 @@ ssize_t fsg_show_removable(struct fsg_lun *curlun, char *buf)
+ }
+ EXPORT_SYMBOL_GPL(fsg_show_removable);
+ 
+-ssize_t fsg_show_inquiry_string(struct fsg_lun *curlun, char *buf)
++ssize_t fsg_show_inquiry_string(const char *inquiry_string, char *buf)
+ {
+-	return sprintf(buf, "%s\n", curlun->inquiry_string);
++	return sprintf(buf, "%s\n", inquiry_string);
+ }
+ EXPORT_SYMBOL_GPL(fsg_show_inquiry_string);
+ 
+@@ -501,18 +501,17 @@ ssize_t fsg_store_removable(struct fsg_lun *curlun, const char *buf,
+ }
+ EXPORT_SYMBOL_GPL(fsg_store_removable);
+ 
+-ssize_t fsg_store_inquiry_string(struct fsg_lun *curlun, const char *buf,
++ssize_t fsg_store_inquiry_string(char *inquiry_string, const char *buf,
+ 				 size_t count)
+ {
+-	const size_t len = min(count, sizeof(curlun->inquiry_string));
++	const size_t len = min_t(size_t, count, INQUIRY_STRING_LEN);
+ 
+ 	if (len == 0 || buf[0] == '\n') {
+-		curlun->inquiry_string[0] = 0;
++		inquiry_string[0] = 0;
+ 	} else {
+-		snprintf(curlun->inquiry_string,
+-			 sizeof(curlun->inquiry_string), "%-28s", buf);
+-		if (curlun->inquiry_string[len-1] == '\n')
+-			curlun->inquiry_string[len-1] = ' ';
++		snprintf(inquiry_string, INQUIRY_STRING_LEN, "%-28s", buf);
++		if (inquiry_string[len - 1] == '\n')
++			inquiry_string[len - 1] = ' ';
+ 	}
+ 
+ 	return count;
+diff --git a/drivers/usb/gadget/function/storage_common.h b/drivers/usb/gadget/function/storage_common.h
+--- a/drivers/usb/gadget/function/storage_common.h
++++ b/drivers/usb/gadget/function/storage_common.h
+@@ -120,6 +120,7 @@ struct fsg_lun {
+ 	const char	*name;		/* "lun.name" */
+ 	const char	**name_pfx;	/* "function.name" */
+ 	char		inquiry_string[INQUIRY_STRING_LEN];
++	char		inquiry_string_cdrom[INQUIRY_STRING_LEN];
+ };
+ 
+ static inline bool fsg_lun_is_open(struct fsg_lun *curlun)
+@@ -205,7 +206,7 @@ ssize_t fsg_show_ro(struct fsg_lun *curlun, char *buf);
+ ssize_t fsg_show_nofua(struct fsg_lun *curlun, char *buf);
+ ssize_t fsg_show_file(struct fsg_lun *curlun, struct rw_semaphore *filesem,
+ 		      char *buf);
+-ssize_t fsg_show_inquiry_string(struct fsg_lun *curlun, char *buf);
++ssize_t fsg_show_inquiry_string(const char *inquiry_string, char *buf);
+ ssize_t fsg_show_cdrom(struct fsg_lun *curlun, char *buf);
+ ssize_t fsg_show_removable(struct fsg_lun *curlun, char *buf);
+ ssize_t fsg_store_ro(struct fsg_lun *curlun, struct rw_semaphore *filesem,
+@@ -218,7 +219,7 @@ ssize_t fsg_store_cdrom(struct fsg_lun *curlun, struct rw_semaphore *filesem,
+ 			const char *buf, size_t count);
+ ssize_t fsg_store_removable(struct fsg_lun *curlun, const char *buf,
+ 			    size_t count);
+-ssize_t fsg_store_inquiry_string(struct fsg_lun *curlun, const char *buf,
++ssize_t fsg_store_inquiry_string(char *inquiry_string, const char *buf,
+ 				 size_t count);
+ ssize_t fsg_store_forced_eject(struct fsg_lun *curlun, struct rw_semaphore *filesem,
+ 			       const char *buf, size_t count);
+--

@@ -1,0 +1,5 @@
+# kvmdが使う装置の名前と権限。hidgの番号は、kvmd-otgが作る順で決まる
+KERNEL=="hidg0", GROUP="kvmd", SYMLINK+="kvmd-hid-keyboard"
+KERNEL=="hidg1", GROUP="kvmd", SYMLINK+="kvmd-hid-mouse"
+KERNEL=="hidg2", GROUP="kvmd", SYMLINK+="kvmd-hid-mouse-alt"
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", KERNELS=="gpio-aggregator.*", GROUP="kvmd", SYMLINK+="kvmd-gpio"

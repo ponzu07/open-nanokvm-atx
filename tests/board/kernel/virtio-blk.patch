@@ -1,0 +1,12 @@
+ディスクをmmcblk0と名乗らせる。区画の並び(blkdevparts)も、/dev/mmcblk0p17も、本物と同じ名前で使える
+
+--- a/drivers/block/virtio_blk.c
++++ b/drivers/block/virtio_blk.c
+@@ -1575,6 +1575,7 @@
+ 	}
+ 
+ 	virtblk_name_format("vd", index, vblk->disk->disk_name, DISK_NAME_LEN);
++	snprintf(vblk->disk->disk_name, DISK_NAME_LEN, "mmcblk%d", index);
+ 
+ 	vblk->disk->major = major;
+ 	vblk->disk->first_minor = index_to_minor(index);
