@@ -8,7 +8,7 @@ Sipeed NanoKVM-Pro ATX(PCIeブラケット型)用の非公式ファームウェ�
 - HDMI映像と音声、USB、本体のOLED、起動と更新はRustで実装
 - Linux 6.18とDebian 13。SSH、PiKVM、NanoKVM Adminを利用可能
 
-[基板上のファームウェア](docs/hardware.md#ソースのない部品)は純正のものを残す。この機種にWi-Fiはない。
+[HDMIチップと初段のプログラム](docs/firmware.md)は別に組み立てられる。通常の更新では書き換えない。この機種にWi-Fiはない。
 
 ## ビルドと導入
 

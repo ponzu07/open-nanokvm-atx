@@ -39,8 +39,9 @@ cargo fmt --all --check
 cargo clippy --locked --all-targets
 cargo clippy --locked -p boot --target aarch64-unknown-none-softfloat
 cargo test --locked
+python3 tests/firmware/read.py
 shellcheck -s sh -e SC1090,SC2034,SC2154 build.sh build/*.sh
-shellcheck -x release.sh tests/*.sh tests/*/run.sh tests/admin/scene.sh kernel/test/*/run.sh
+shellcheck -x release.sh tests/*.sh tests/*/run.sh tests/admin/scene.sh kernel/test/*/run.sh firmware/spl.sh
 shellcheck -x server/make-certificate root/customize.sh root/package/DEBIAN/postinst \
   pikvm/kvmd-nanokvm pikvm/prepare tests/pikvm/vm/hardware tests/usb/init crates/usbdev/scripts/usbdev.sh
 find tests/web -type f -exec grep -Il '^#!/bin/sh' {} + | xargs shellcheck
@@ -50,6 +51,7 @@ find tests/web -type f -exec grep -Il '^#!/bin/sh' {} + | xargs shellcheck
 
 | コマンド | 対象 |
 |---|---|
+| `tests/firmware/run.sh` | [HDMIチップの組み立てと解像度の通知](firmware.md) |
 | `tests/boot/run.sh` | 本体に書くTF-Aとブートローダー |
 | `tests/release.sh` | 署名とパッケージ |
 | `tests/install/run.sh` | 試用、常用化、更新、復帰、取り外し |

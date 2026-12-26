@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: 基板
-description: HDMIの通り道、EDIDと機種名の保存場所と戻し方、GPIO、温度、ソースのない部品
+description: HDMIの通り道、EDIDと機種名の保存場所と戻し方、GPIO、温度
 sources:
   - resource: https://github.com/sipeed/maix_ax620e_sdk_kernel
   - resource: https://github.com/sipeed/NanoKVM-Pro
@@ -11,6 +11,8 @@ sources:
 # 基板
 
 ## HDMI
+
+[受信チップと分配チップのプログラムを組み立てる](firmware.md)
 
 ```
 PC -> 分配チップ(LT86102UXE) -> モニター
@@ -92,11 +94,3 @@ cat /kvmcomm/edid/nanokvm-pro-2560x1440-60.bin >/proc/lt6911_info/edid
 - 120度になると、センサーがSoCを直接リセットするように設定してある。
 
 どちらも、実機で熱くして試してはいない。
-
-## ソースのない部品
-
-| 部品 | 扱い |
-|---|---|
-| SoC内蔵のROM、SPL | 純正のまま使う。[起動の仕組み](boot.md) |
-| 受信チップのファームウェア | 触らない。EDIDと機種名だけを書き換える |
-| 分配チップのファームウェア | 触らない。[別のリポジトリ](https://github.com/ponzu07/nanokvm-pro-lt86102-firmware)に、作り直したものがある |

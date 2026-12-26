@@ -8,7 +8,7 @@ Unofficial firmware for the Sipeed NanoKVM-Pro ATX (PCIe bracket) with an LT6911
 - Rust implementations of video, audio, USB, OLED controls, boot and updates
 - Linux 6.18 and Debian 13 with SSH, PiKVM and NanoKVM Admin
 
-The [on-board firmware](docs/hardware.md#ソースのない部品) stays in place. This model has no Wi-Fi.
+[Build the HDMI firmware and first-stage loader](docs/firmware.md) separately for inspection. Updating the KVM leaves them in place. This model has no Wi-Fi.
 
 ## Build and try
 
